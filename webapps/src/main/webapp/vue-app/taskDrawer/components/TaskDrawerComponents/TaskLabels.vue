@@ -51,7 +51,6 @@
           class="taskLabelsMore text-none px-1"
           color="primary"
           text
-          small
           @click.stop="showAll = true">
           {{ $t('taskDrawer.labels.more', {0: hiddenCount}) }}
         </v-btn>
@@ -80,7 +79,6 @@
           class="taskLabelsLess text-none px-1"
           color="primary"
           text
-          small
           @click.stop="showAll = false">
           {{ $t('taskDrawer.labels.less') }}
         </v-btn>
