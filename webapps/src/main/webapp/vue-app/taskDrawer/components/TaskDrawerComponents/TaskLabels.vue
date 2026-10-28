@@ -155,7 +155,7 @@ export default {
             canEdit: this.task.createdBy===this.currentUserName||this.task.status.project.canManage
           };
           this.addTaskToLabel(v);
-          document.getElementById('labelInput').focus();
+          this.$refs.selectLabel?.focus();
         }
         return v;
       });
@@ -466,7 +466,7 @@ export default {
     pickLabel(label) {
       this.model = [...this.model, label];
       this.addTaskToLabel(label);
-      document.getElementById('labelInput').focus();
+      this.$refs.selectLabel?.focus();
     },
 
     /**
