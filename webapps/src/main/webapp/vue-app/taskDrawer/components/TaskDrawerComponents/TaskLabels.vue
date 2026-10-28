@@ -24,21 +24,17 @@
       :hide-no-data="!search"
       :items="items"
       :search-input.sync="search"
-      :label="$t('label.tapLabel.name')"
+      :label="$t('taskDrawer.field.addLabels')"
       :item-value="labelValue"
       attach
       class="pt-0 inputTaskLabel"
       hide-selected
       multiple
       small-chips
-      prepend-icon
       solo
       @click="openLabelsList()"
       @input="updateLabels"
       @change="search = ''">
-      <template #prepend>
-        <i class="uiIconTag uiIconBlue"></i>
-      </template>
       <template #no-data>
         <v-list-item>
           <span class="subheading">{{ $t('label.createLabel') }}</span>
