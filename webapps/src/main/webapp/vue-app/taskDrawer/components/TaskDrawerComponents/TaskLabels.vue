@@ -24,7 +24,7 @@
       :hide-no-data="!search"
       :items="items"
       :search-input.sync="search"
-      :label="$t('taskDrawer.field.addLabels')"
+      :label="$t('taskDrawer.field.add')"
       :item-value="labelValue"
       attach
       class="pt-0 inputTaskLabel"
