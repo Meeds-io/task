@@ -534,7 +534,7 @@ public class TaskListQueriesTest extends AbstractTest {
 
   private List<TaskEntity> projectList(Project project) {
     restartRequest();
-    Response response = taskRestService.getTasksByProjectId(project.getId(), 0, 0, false, false, true);
+    Response response = taskRestService.getTasksByProjectId(project.getId(), 0, 0, false, false, true, null);
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     @SuppressWarnings("unchecked")
     List<TaskEntity> tasks = (List<TaskEntity>) response.getEntity();
@@ -543,7 +543,8 @@ public class TaskListQueriesTest extends AbstractTest {
 
   private void filterByLabel(Project project) {
     Response response = taskRestService.filterTasks(null, project.getId(), null, null, null, null, null, null, false, false,
-                                                    null, null, "label", null, null, null, null, 0, 100, false, false);
+                                                    null, null, "label", null, null, null, null, 0, 100, false, false,
+                                                    null);
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     FiltreTaskList list = (FiltreTaskList) response.getEntity();
     assertTrue(list.getProjectName().stream().map(GroupKey::getName).toList().contains("root label"));
