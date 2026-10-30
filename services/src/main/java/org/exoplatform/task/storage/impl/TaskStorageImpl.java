@@ -356,6 +356,18 @@ public class TaskStorageImpl implements TaskStorage {
 
     }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<ChangeLogEntry> getTaskLogsBefore(long taskId, Long beforeTime, Long beforeId, int limit) {
+        return daoHandler.getTaskLogHandler()
+                         .findTaskLogsBefore(taskId, beforeTime == null ? null : new Date(beforeTime), beforeId, limit)
+                         .stream()
+                         .map(changeLog -> StorageUtil.changeLogToDto(changeLog, userService))
+                         .toList();
+    }
+
     @Override
     public List<ChangeLogEntry> getTaskLogsSince(Collection<Long> taskIds, Date since) {
         return daoHandler.getTaskLogHandler()
