@@ -64,6 +64,17 @@ public class TaskLogDAOImpl extends CommonJPADAO<ChangeLog, Long> implements Tas
     return query.getResultList();
   }
 
+
+  private static final String FIND_FIRST_PAGE = "SELECT log FROM TaskChangeLog log WHERE log.task.id = :taskId"
+      + " ORDER BY log.createdTime DESC, log.id DESC";
+
+  private static final String FIND_PAGE_BEFORE = "SELECT log FROM TaskChangeLog log WHERE log.task.id = :taskId"
+      + " AND (log.createdTime < :beforeTime OR (log.createdTime = :beforeTime AND log.id < :beforeId))"
+      + " ORDER BY log.createdTime DESC, log.id DESC";
+
+  /**
+   * {@inheritDoc}
+   */
   @Override
   public ListAccess<ChangeLog> findTaskLogs(Long taskId) {
     TypedQuery<ChangeLog> query = getEntityManager().createNamedQuery("TaskChangeLog.findChangeLogByTaskId", ChangeLog.class);
@@ -73,5 +84,20 @@ public class TaskLogDAOImpl extends CommonJPADAO<ChangeLog, Long> implements Tas
     count.setParameter("taskId", taskId);
 
     return new JPAQueryListAccess<ChangeLog>(ChangeLog.class, count, query);
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public List<ChangeLog> findTaskLogsBefore(Long taskId, Date beforeTime, Long beforeId, int limit) {
+    TypedQuery<ChangeLog> query = getEntityManager().createQuery(beforeTime == null ? FIND_FIRST_PAGE : FIND_PAGE_BEFORE,
+                                                                 ChangeLog.class);
+    query.setParameter("taskId", taskId);
+    if (beforeTime != null) {
+      query.setParameter("beforeTime", beforeTime);
+      query.setParameter("beforeId", beforeId);
+    }
+    return query.setMaxResults(limit).getResultList();
   }
 }
