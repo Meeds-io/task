@@ -1324,6 +1324,14 @@ public class TaskMcpTool implements McpToolPlugin {
     labelService.removeLabel(labelId);
   }
 
+  /**
+   * Moves a task to another status of its project.
+   *
+   * @param taskId the task, which the current user can edit
+   * @param statusId the target status
+   * @throws IllegalAccessException when the current user can't edit the task
+   * @throws ObjectNotFoundException when the task or the status doesn't exist
+   */
   @SneakyThrows
   public void updateTaskStatus(Long taskId, Long statusId) throws IllegalAccessException, ObjectNotFoundException {
     TaskDto task = getEditableTask(taskId);
@@ -2141,14 +2149,16 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * Tells whether a person would see a task once assigned to it or added as
-   * its coworker: on a project task, only someone the project is visible to;
-   * a personal task has no audience beyond the people on it, so anyone. The
-   * person is judged on their own rights, never on the signed-in user's.
+   * Tells whether a person belongs to the audience of a task they are about
+   * to be put on as assignee or coworker: on a project task, only someone the
+   * project is visible to; a personal task has no audience beyond the people
+   * on it, so anyone. The person is judged on their own memberships, never on
+   * the signed-in user's, and a platform admin or the task's creator outside
+   * the project is not in that audience.
    *
    * @param task the task
    * @param identity the person to put on the task
-   * @return true when that person would see the task
+   * @return true when that person belongs to the task's audience
    */
   private boolean canSeeOnceOnTask(TaskDto task, Identity identity) {
     ProjectDto project = task.getStatus() == null ? null : task.getStatus().getProject();

@@ -360,6 +360,36 @@ public class TaskMcpToolTest {
   }
 
   /**
+   * A caller who may see a task but not edit it, such as someone only
+   * mentioned in it, changes nothing on it: assigning it, adding a coworker,
+   * putting on or taking off a label and moving it to another status are all
+   * refused, and the task is left unchanged.
+   * Mutants: any of these tools guarded by the view right instead of the edit
+   * right.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aCallerWhoMayOnlySeeATaskChangesNothingOnIt() throws Exception {// NOSONAR
+    TaskDto task = mockTaskWithProject();
+    when(taskService.getTask(TASK_ID)).thenReturn(task);
+    lenient().when(userAcl.getUserIdentity(OTHER_USER)).thenReturn(mock(Identity.class));
+    lenient().when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(false);
+
+    assertThrows(IllegalAccessException.class, () -> tool.assignTask(TASK_ID, OTHER_USER));
+    assertThrows(IllegalAccessException.class, () -> tool.assignTaskToMe(TASK_ID));
+    assertThrows(IllegalAccessException.class, () -> tool.addTaskCoworker(TASK_ID, OTHER_USER));
+    assertThrows(IllegalAccessException.class, () -> tool.addProjectLabelToTask(TASK_ID, 99L));
+    assertThrows(IllegalAccessException.class, () -> tool.removeProjectLabelFromTask(TASK_ID, 99L));
+    assertThrows(IllegalAccessException.class, () -> tool.updateTaskStatus(TASK_ID, 8L));
+
+    verify(taskService, never()).updateTask(any());
+    verify(labelService, never()).addTaskToLabel(any(), anyLong());
+    verify(labelService, never()).removeTaskFromLabel(any(), anyLong());
+  }
+
+  /**
    * The person put on a task as assignee or coworker is judged on their own
    * rights, never on the signed-in user's: on a project task, someone the
    * project isn't visible to is refused by both tools and the task is left
@@ -401,10 +431,10 @@ public class TaskMcpToolTest {
 
   /**
    * In a call limited to a space, a task is assigned to, or gets as a
-   * coworker, a member of that space only: a person who can access the task
-   * through the project's participants but isn't a member is refused, and so
-   * is anyone when the call's identity can't be read. A call that isn't
-   * limited keeps the task's access rule alone.
+   * coworker, a member of that space only: on a personal task, which accepts
+   * anyone, a person who isn't a member is refused, and so is anyone when the
+   * call's identity can't be read. A call that isn't limited keeps the task's
+   * own rule alone.
    * Mutants: the membership check removed, applied to one tool only, run on
    * an unlimited call, or an unreadable identity taken as unlimited.
    *
@@ -494,7 +524,6 @@ public class TaskMcpToolTest {
     when(taskService.getTask(TASK_ID)).thenReturn(task);
     when(userAcl.getUserIdentity(USER)).thenReturn(currentIdentity);
     when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(taskService.updateTask(task)).thenReturn(task);
 
     runWithDateFormatMockResult(() -> tool.assignTaskToMe(TASK_ID));
