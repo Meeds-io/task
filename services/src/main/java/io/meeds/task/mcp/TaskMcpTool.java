@@ -1142,9 +1142,10 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * Assigns a task the current user may edit to a user who can access it; in
-   * a call limited to a space, the user must also be a member or a super
-   * manager of that space.
+   * Assigns a task the current user may edit to a user who may see it once
+   * assigned: on a project task, someone the project is visible to; in a call
+   * limited to a space, the user must also be a member or a super manager of
+   * that space.
    *
    * @param taskId the task, which the current user may edit
    * @param username the assignee's login, with or without a leading {@code @}
@@ -1152,9 +1153,9 @@ public class TaskMcpTool implements McpToolPlugin {
    * @throws ObjectNotFoundException when the task doesn't exist or the current
    *           user can't access it, or the user doesn't exist
    * @throws IllegalAccessException when the current user can access the task
-   *           but may not edit it, or the assignee can't access it, or, in a call
-   *           limited to a space, the assignee is neither a member nor a super
-   *           manager of it
+   *           but may not edit it, or the assignee isn't one the task's
+   *           project is visible to, or, in a call limited to a space, the
+   *           assignee is neither a member nor a super manager of it
    */
   public TaskModel assignTask(long taskId, String username) throws ObjectNotFoundException, IllegalAccessException {
     if (StringUtils.isBlank(username)) {
@@ -1166,7 +1167,7 @@ public class TaskMcpTool implements McpToolPlugin {
     Identity userAclIdentity = userAcl.getUserIdentity(username);
     if (userAclIdentity == null) {
       throw new ObjectNotFoundException("User with login '%s' wasn't found");
-    } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), username)) {
+    } else if (!canSeeOnceOnTask(task, userAclIdentity)) {
       throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, username));
     }
     String person = username;
@@ -1177,9 +1178,10 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * Adds a coworker who can access the task to a task the current user may
-   * edit; in a call limited to a space, the coworker must also be a member or
-   * a super manager of that space.
+   * Adds a coworker who may see the task once added to a task the current
+   * user may edit: on a project task, someone the project is visible to; in a
+   * call limited to a space, the coworker must also be a member or a super
+   * manager of that space.
    *
    * @param taskId the task, which the current user may edit
    * @param username the coworker's login, with or without a leading {@code @}
@@ -1187,9 +1189,9 @@ public class TaskMcpTool implements McpToolPlugin {
    * @throws ObjectNotFoundException when the task doesn't exist or the current
    *           user can't access it, or the user doesn't exist
    * @throws IllegalAccessException when the current user can access the task
-   *           but may not edit it, or the coworker can't access it, or, in a call
-   *           limited to a space, the coworker is neither a member nor a super
-   *           manager of it
+   *           but may not edit it, or the coworker isn't one the task's
+   *           project is visible to, or, in a call limited to a space, the
+   *           coworker is neither a member nor a super manager of it
    */
   public TaskModel addTaskCoworker(long taskId, String username) throws ObjectNotFoundException, IllegalAccessException {
     if (StringUtils.isBlank(username)) {
@@ -1201,7 +1203,7 @@ public class TaskMcpTool implements McpToolPlugin {
     Identity userAclIdentity = userAcl.getUserIdentity(username);
     if (userAclIdentity == null) {
       throw new ObjectNotFoundException("User with login '%s' wasn't found");
-    } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), username)) {
+    } else if (!canSeeOnceOnTask(task, userAclIdentity)) {
       throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, username));
     }
     String person = username;
@@ -2136,6 +2138,21 @@ public class TaskMcpTool implements McpToolPlugin {
 
   private int countTaskComments(long taskId) {
     return commentService.countCommentsWithSubs(taskId);
+  }
+
+  /**
+   * Tells whether a person would see a task once assigned to it or added as
+   * its coworker: on a project task, only someone the project is visible to;
+   * a personal task has no audience beyond the people on it, so anyone. The
+   * person is judged on their own rights, never on the signed-in user's.
+   *
+   * @param task the task
+   * @param identity the person to put on the task
+   * @return true when that person would see the task
+   */
+  private boolean canSeeOnceOnTask(TaskDto task, Identity identity) {
+    ProjectDto project = task.getStatus() == null ? null : task.getStatus().getProject();
+    return project == null || project.canView(identity);
   }
 
   private TaskDto getTask(Long taskId) {
