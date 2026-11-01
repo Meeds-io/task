@@ -24,15 +24,17 @@
       :hide-no-data="!search"
       :items="items"
       :search-input.sync="search"
-      :label="$t('taskDrawer.field.add')"
+      :label="readOnly ? '' : $t('taskDrawer.field.add')"
       :item-value="labelValue"
+      :readonly="readOnly"
+      :append-icon="readOnly ? '' : '$dropdown'"
       attach
       class="pt-0 inputTaskLabel"
       hide-selected
       multiple
       small-chips
       solo
-      @click="openLabelsList()"
+      @click="!readOnly && openLabelsList()"
       @input="updateLabels"
       @change="search = ''">
       <template #no-data>
@@ -68,7 +70,7 @@
             {{ item.text }}
           </span>
           <v-icon
-            v-if="item.canEdit && removable(item)"
+            v-if="item.canEdit && removable(item) && !readOnly"
             x-small
             class="pe-0"
             @click="removeChip(item)">
@@ -112,6 +114,10 @@ export default {
     limit: {
       type: Number,
       default: 0,
+    },
+    readOnly: {
+      type: Boolean,
+      default: false,
     },
   },
   data() {
