@@ -1293,8 +1293,15 @@ public class TaskRestService implements ResourceContainer {
 
   /**
    * The details of the tasks of a list, the comment counts and the labels read
-   * once for the whole list. It checks no access: give it only the tasks that
-   * the list returns to the user.
+   * once for the whole list: the row a list or a board shows for a task, with
+   * its project's space, and whether its reader may edit it, by the same rule
+   * the card read applies, so that a list never offers an edit action the
+   * server would refuse. It checks no access: give it only the tasks that the
+   * list returns to the user.
+   *
+   * @param tasks the tasks the rows show
+   * @param userIdentity the identity of the reader of the list
+   * @return the rows of the tasks, in their order
    */
   private List<TaskEntity> getTasksDetails(List<TaskDto> tasks, Identity userIdentity) {
     if (tasks.isEmpty()) {
@@ -1314,6 +1321,7 @@ public class TaskRestService implements ResourceContainer {
     }
     List<TaskEntity> taskEntities = new ArrayList<>(tasks.size());
     for (TaskDto task : tasks) {
+      task.setEditable(TaskUtil.hasEditPermission(taskService, task, userIdentity));
       TaskEntity taskEntity = new TaskEntity(task, commentCounts.getOrDefault(task.getId(), 0));
       transformHtml(task, userIdentity);
       if (task.getStatus() != null && task.getStatus().getProject() != null) {

@@ -94,6 +94,7 @@ import org.exoplatform.task.storage.ProjectStorage;
 import org.exoplatform.task.storage.TaskStorage;
 import org.exoplatform.task.storage.impl.TaskStorageImpl;
 import org.exoplatform.task.util.StorageUtil;
+import org.exoplatform.task.util.TaskUtil;
 import org.exoplatform.task.util.UserUtil;
 
 import io.meeds.task.search.TaskSearchConnector;
@@ -562,6 +563,8 @@ public class TaskListQueriesTest extends AbstractTest {
     restartRequest();
     Identity identity = ConversationState.getCurrent().getIdentity();
     TaskDto task = taskStorage.getTaskById(taskId);
+    TaskService taskService = PortalContainer.getInstance().getComponentInstanceOfType(TaskService.class);
+    task.setEditable(TaskUtil.hasEditPermission(taskService, task, identity));
     TaskEntity entity = new TaskEntity(task, commentService.countComments(taskId));
     if (task.getStatus() != null) {
       long projectId = task.getStatus().getProject().getId();
