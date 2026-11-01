@@ -146,8 +146,8 @@ public class ProjectRestService implements ResourceContainer {
         projects = projectService.findProjects(projectQuery, offset, limit);
         projectNumber = projectService.countProjects(projectQuery);
       } else if (projectsFilter != null && projectsFilter.equals("COLLABORATED")) {
-        projects = projectService.findCollaboratedProjects(identity.getUserId(), query, offset, limit);
-        projectNumber = projectService.countCollaboratedProjects(identity.getUserId(), query);
+        projects = projectService.findCollaboratedProjects(identity, query, offset, limit);
+        projectNumber = projectService.countCollaboratedProjects(identity, query);
       } else if (projectsFilter != null && projectsFilter.equals("WITH_TASKS")) {
         // the queries select what the user can see: the pages and the total are consistent
         memberships.addAll(UserUtil.getMembershipsWithoutUserId(identity));
