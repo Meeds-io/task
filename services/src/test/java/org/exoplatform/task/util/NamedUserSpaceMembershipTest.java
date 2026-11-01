@@ -113,8 +113,13 @@ public class NamedUserSpaceMembershipTest {
     assertFalse(TaskUtil.hasViewPermission(taskService, task, null));
   }
 
+  /**
+   * A named user who left the project's space keeps seeing a task assigned to
+   * them, but not one they are only mentioned in: a mention grants the view
+   * only to members of the task's space.
+   */
   @Test
-  public void taskViewKeptThroughAssignmentOrMentionAfterLeavingTheSpace() {
+  public void taskViewKeptThroughAssignmentButNotMentionAfterLeavingTheSpace() {
     TaskService taskService = mock(TaskService.class);
     Identity left = identity("member:/platform/users");
     TaskDto assigned = taskOf(spaceProjectNamingTheUser());
@@ -123,6 +128,6 @@ public class NamedUserSpaceMembershipTest {
 
     TaskDto mentioned = taskOf(spaceProjectNamingTheUser());
     when(taskService.getMentionedUsers(mentioned.getId())).thenReturn(set(USER));
-    assertTrue(TaskUtil.hasViewPermission(taskService, mentioned, left));
+    assertFalse(TaskUtil.hasViewPermission(taskService, mentioned, left));
   }
 }
