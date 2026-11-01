@@ -215,9 +215,10 @@ public class TaskQuery extends Query implements Cloneable {
    * mentioned to the user, or of a project that names a membership the user
    * holds, or that is one of the given projects. A project that names the
    * user by id is among the given projects, not matched by the user's id: it
-   * grants the right only while the user is member of its space.
+   * grants the right only while the user is member of its space. A mention
+   * counts only as {@link CardConditions#mentionedReader(Identity)} says.
    *
-   * @param user the user
+   * @param user the user, with their memberships
    * @param namedProjectIds the projects naming the user by id that grant the
    *          user a right, may be empty
    */
@@ -227,7 +228,7 @@ public class TaskQuery extends Query implements Cloneable {
     List<Condition> conditions = new LinkedList<>(Arrays.<Condition>asList(eq(TASK_ASSIGNEE, user.getUserId()),
                                                                 in(TASK_COWORKER, assignee),
                                                                 eq(TASK_CREATOR, user.getUserId()),
-                                                                in(TASK_MENTIONED_USERS, this.assignee)));
+                                                                CardConditions.mentionedReader(user)));
     if (!memberships.isEmpty()) {
       conditions.add(in(TASK_MANAGER, memberships));
       conditions.add(in(TASK_PARTICIPATOR, memberships));
@@ -417,10 +418,18 @@ public class TaskQuery extends Query implements Cloneable {
             isNull(TASK_STATUS)));
   }
 
-  public void setIsTodoOf(String username) {
-    //setAssignee(Arrays.asList(username));
-    //add(eq(TASK_ASSIGNEE, username));
-    this.add(Conditions.or(eq(TASK_ASSIGNEE, username), in(TASK_COWORKER, Collections.singletonList(username)), in(TASK_MENTIONED_USERS, Arrays.asList(username))));
+  /**
+   * Selects the tasks a user has to do: assigned to them, a coworker of, or
+   * mentioning them in a comment, a mention counting only as
+   * {@link CardConditions#mentionedReader(Identity)} says.
+   *
+   * @param user the user, with their memberships
+   */
+  public void setIsTodoOf(Identity user) {
+    String username = user.getUserId();
+    this.add(Conditions.or(eq(TASK_ASSIGNEE, username),
+                           in(TASK_COWORKER, Collections.singletonList(username)),
+                           CardConditions.mentionedReader(user)));
     this.assignee = Arrays.asList(username);
   }
 

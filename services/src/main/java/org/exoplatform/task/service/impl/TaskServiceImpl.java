@@ -627,7 +627,7 @@ public class TaskServiceImpl implements TaskService {
             if (dueDate != null || (dueCategory != null && !dueCategory.isEmpty())) {
                 setAssigneeOrCoworkerCondition(taskQuery, currIdentity.getUserId(), !advanceSearch || !isShowCompleted);
             } else {
-                taskQuery.setIsTodoOf(currIdentity.getUserId());
+                taskQuery.setIsTodoOf(currIdentity);
             }
 
             //TODO: process fiter here
