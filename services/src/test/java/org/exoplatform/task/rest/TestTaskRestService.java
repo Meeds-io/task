@@ -1436,7 +1436,7 @@ public class TestTaskRestService {
     when(taskService.findTasks(any(org.exoplatform.task.model.TaskSearchFilter.class))).thenReturn(Collections.singletonList(task));
     when(taskService.countTasks(eq("john"), eq("term"), anyList())).thenReturn(1L);
 
-    Response response = taskRestService.getTasks("whatever", "term", null, null, null, 0, 20, true, true);
+    Response response = taskRestService.getTasks("whatever", "term", null, null, null, 0, 20, true, true, false);
 
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     assertTrue(((PaginatedTaskList) response.getEntity()).getTasks().isEmpty());
