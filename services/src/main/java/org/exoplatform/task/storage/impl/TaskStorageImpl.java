@@ -429,4 +429,15 @@ public class TaskStorageImpl implements TaskStorage {
       return StorageUtil.tasksToDtos(taskIds.stream().map(tasks::get).filter(Objects::nonNull).toList(), projectStorage);
     }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public long countTasks(TaskSearchFilter filter) {
+      if (CollectionUtils.isEmpty(filter.getPermissions())) {
+        filter.setPermissions(Arrays.asList(filter.getUserId()));
+      }
+      return taskSearchConnector.count(filter);
+    }
+
 }

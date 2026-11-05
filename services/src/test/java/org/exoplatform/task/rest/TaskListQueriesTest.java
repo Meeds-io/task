@@ -529,7 +529,7 @@ public class TaskListQueriesTest extends AbstractTest {
 
   private List<TaskEntity> uncompletedList() {
     restartRequest();
-    Response response = taskRestService.getTasks("", null, null, null, null, 0, 100, false, false);
+    Response response = taskRestService.getTasks("", null, null, null, null, 0, 100, false, false, false);
     return tasksOf(response);
   }
 
