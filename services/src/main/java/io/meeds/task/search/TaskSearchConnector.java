@@ -23,6 +23,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.exoplatform.commons.search.es.ElasticSearchException;
 import org.exoplatform.commons.search.es.client.ElasticSearchingClient;
 import org.exoplatform.container.xml.InitParams;
+import org.exoplatform.container.xml.PropertiesParam;
 import org.exoplatform.services.log.ExoLogger;
 import org.exoplatform.services.log.Log;
 import org.exoplatform.task.model.TaskSearchFilter;
@@ -40,6 +41,35 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 public class TaskSearchConnector {
+
+  /** The property of {@code constructor.params} holding the contributed ids' boost. */
+  public static final String     CONTRIBUTED_BOOST_PROPERTY    = "contributedBoost";
+
+  /** The score a contributed task gets when the property is unset or invalid. */
+  public static final double     DEFAULT_CONTRIBUTED_BOOST     = 2.0d;
+
+  /** The smallest boost accepted for contributed tasks. */
+  public static final double     MIN_CONTRIBUTED_BOOST         = 0.1d;
+
+  /** The largest boost accepted for contributed tasks. */
+  public static final double     MAX_CONTRIBUTED_BOOST         = 100d;
+
+  public static final String     DEFAULT_SORTING_QUERY         = """
+    {
+      "_score": {
+        "order": "desc"
+      }
+    }
+    """;
+
+  public static final String     SORTING_QUERY                 = """
+    {
+      "@sortField@": {
+        "order": "@sortOrder@"
+      }
+    },
+    "_score"
+    """;
 
   private static final Log       LOG = ExoLogger.getLogger(TaskSearchConnector.class);
 
@@ -68,6 +98,35 @@ public class TaskSearchConnector {
           "fields": ["title", "description"],
           "default_operator": "AND",
           "query": "@term@"
+        }
+      },
+      """;
+
+  /**
+   * The term clause when another add-on contributed tasks for the term: a
+   * task matches by its title or description, or by being contributed. The
+   * clause stays in the {@code must}, beside the projects and the
+   * permissions, so a contributed task passes them too.
+   */
+  private static final String    SEARCH_QUERY_TERM_CONTRIBUTED = """
+      {
+        "bool": {
+          "should": [
+            {
+              "query_string": {
+                "fields": ["title", "description"],
+                "default_operator": "AND",
+                "query": "@term@"
+              }
+            },
+            {
+              "ids": {
+                "values": [@ids@],
+                "boost": @boost@
+              }
+            }
+          ],
+          "minimum_should_match": 1
         }
       },
       """;
@@ -109,23 +168,6 @@ public class TaskSearchConnector {
       }
       """;
 
-  public static final String     DEFAULT_SORTING_QUERY         = """
-    {
-      "_score": {
-        "order": "desc"
-      }
-    }
-    """;
-
-  public static final String     SORTING_QUERY                 = """
-    {
-      "@sortField@": {
-        "order": "@sortOrder@"
-      }
-    },
-    "_score"
-    """;
-
   private static final String    OFFSET_REPLACEMENT            = "@offset@";
 
   private static final String    LIMIT_REPLACEMENT             = "@limit@";
@@ -150,6 +192,10 @@ public class TaskSearchConnector {
 
   private static final String    TERM_QUERY_REPLACEMENT        = "@term_query@";
 
+  private static final String    IDS_REPLACEMENT               = "@ids@";
+
+  private static final String    BOOST_REPLACEMENT             = "@boost@";
+
   private static final String    PERMISSIONS_QUERY_REPLACEMENT = "@permission_query@";
 
   private static final String    PERMISSIONS_REPLACEMENT       = "@permissions@";
@@ -164,18 +210,42 @@ public class TaskSearchConnector {
 
   private String                 index;
 
+  private double                 contributedBoost;
+
+  /**
+   * The connector of the task index.
+   *
+   * @param client the Elasticsearch client
+   * @param initParams {@code constructor.params}: {@code index}, and
+   *          optionally {@code contributedBoost}
+   */
   public TaskSearchConnector(ElasticSearchingClient client,
                              InitParams initParams) {
     this.client = client;
-    this.index = initParams.getPropertiesParam("constructor.params").getProperty("index");
+    PropertiesParam params = initParams.getPropertiesParam("constructor.params");
+    this.index = params.getProperty("index");
+    this.contributedBoost = parseContributedBoost(params.getProperty(CONTRIBUTED_BOOST_PROPERTY));
   }
 
+  /**
+   * Finds the ids of the tasks a filter matches, best first.
+   *
+   * @param filter the filter
+   * @return the task ids, in the order of the search
+   */
   public List<Long> search(TaskSearchFilter filter) {
     String esQuery = buildSearchQuery(SEARCH_QUERY, filter);
     String jsonResponse = client.sendRequest(esQuery, index);
     return buildResult(jsonResponse);
   }
 
+  /**
+   * Counts the tasks a filter matches. The filter's offset and limit are set
+   * to 0.
+   *
+   * @param filter the filter
+   * @return the number of tasks
+   */
   public Long count(TaskSearchFilter filter) {
     filter.setLimit(0);
     filter.setOffset(0);
@@ -185,21 +255,28 @@ public class TaskSearchConnector {
   }
 
   /**
+   * The boost a contributed task gets.
+   *
+   * @return the boost in use
+   */
+  public double getContributedBoost() {
+    return contributedBoost;
+  }
+
+  /**
    * Builds the search or count request of a filter: its term in the title and
-   * the description, its projects when it names some, and the permissions
-   * that bound what the user can find.
+   * the description, or among the contributed tasks, its projects when it
+   * names some, and the permissions that bound what the user can find. The
+   * template is filled in one pass, so a value written into it, the typed
+   * term included, is never searched for another placeholder.
    *
    * @param queryBase the search or the count template
    * @param filter the filter
    * @return the request
    */
-  private String buildSearchQuery(String queryBase, TaskSearchFilter filter) {
-    String termQuery = "";
-    if (StringUtils.isNotBlank(filter.getTerm())) {
-      termQuery = SEARCH_QUERY_TERM.replace(TERM_REPLACEMENT, escapeTerm(filter.getTerm()));
-    }
+  String buildSearchQuery(String queryBase, TaskSearchFilter filter) {
+    String termQuery = buildTermQuery(filter);
 
-    // Projects filter
     String projectQuery = "";
     if (CollectionUtils.isNotEmpty(filter.getProjectIds())) {
       String projectIds = filter.getProjectIds()
@@ -210,10 +287,12 @@ public class TaskSearchConnector {
       projectQuery = PROJECTS_QUERY.replace(PROJECTS_REPLACEMENT, projectIds);
     }
 
-    // Permissions filter
     String permissionQuery = "";
     if (CollectionUtils.isNotEmpty(filter.getPermissions())) {
-      String permissions = "\"" + String.join("\",\"", filter.getPermissions()) + "\"";
+      String permissions = filter.getPermissions()
+                                 .stream()
+                                 .map(permission -> "\"" + JSONValue.escape(permission) + "\"")
+                                 .collect(Collectors.joining(","));
       permissionQuery = PERMISSIONS_QUERY.replace(PERMISSIONS_REPLACEMENT, permissions);
     }
 
@@ -228,6 +307,41 @@ public class TaskSearchConnector {
                                        permissionQuery, sortQuery });
   }
 
+  /**
+   * Builds the term clause: the term in the title and the description, and,
+   * when another add-on contributed tasks, those tasks as an alternative,
+   * scored by the contributed boost.
+   *
+   * @param filter the filter
+   * @return the clause, followed by a comma, or empty when the filter has no
+   *         term
+   */
+  private String buildTermQuery(TaskSearchFilter filter) {
+    if (StringUtils.isBlank(filter.getTerm())) {
+      return "";
+    }
+    String term = escapeTerm(filter.getTerm());
+    List<Long> contributedIds = filter.getContributedIds() == null ? List.of()
+                                                                    : filter.getContributedIds()
+                                                                            .stream()
+                                                                            .filter(Objects::nonNull)
+                                                                            .distinct()
+                                                                            .toList();
+    if (contributedIds.isEmpty()) {
+      return SEARCH_QUERY_TERM.replace(TERM_REPLACEMENT, term);
+    }
+    String ids = contributedIds.stream().map(id -> "\"" + id + "\"").collect(Collectors.joining(","));
+    return StringUtils.replaceEach(SEARCH_QUERY_TERM_CONTRIBUTED,
+                                   new String[] { TERM_REPLACEMENT, IDS_REPLACEMENT, BOOST_REPLACEMENT },
+                                   new String[] { term, ids, String.valueOf(contributedBoost) });
+  }
+
+  /**
+   * Reads the ids of a search answer.
+   *
+   * @param jsonResponse the answer
+   * @return the ids, in the order of the hits
+   */
   @SuppressWarnings("rawtypes")
   private List<Long> buildResult(String jsonResponse) {
     JSONParser parser = new JSONParser();
@@ -256,6 +370,12 @@ public class TaskSearchConnector {
     return result;
   }
 
+  /**
+   * Reads the count of a count answer.
+   *
+   * @param jsonResponse the answer
+   * @return the count
+   */
   @SuppressWarnings({ "rawtypes", "unchecked" })
   private long buildCount(String jsonResponse) {
     JSONParser parser = new JSONParser();
@@ -268,22 +388,30 @@ public class TaskSearchConnector {
     }
   }
 
+  /**
+   * Reads a hit's string value as a number.
+   *
+   * @param hitSource the hit
+   * @param key the key
+   * @return the number, null when blank
+   */
   private Long parseLong(JSONObject hitSource, String key) {
     String value = (String) hitSource.get(key);
     return StringUtils.isBlank(value) ? null : Long.parseLong(value);
   }
 
   /**
-   * Turns the typed term into the text of a query_string written in a JSON
-   * string: every Unicode space becomes a plain space, the reserved characters, the
-   * backslash included, become spaces,
-   * the operator words AND, OR and NOT, which the query_string grammar reads as
-   * operators, become spaces too, then the rest is escaped for JSON.
+   * Turns the typed term into the text of a {@code query_string} written in a
+   * JSON string: every Unicode space becomes a plain space, the reserved
+   * characters, the backslash included (the parser reads a kept one as its own
+   * escape), become spaces, the operator words AND, OR and NOT, which the
+   * {@code query_string} grammar reads as operators, become spaces too, then
+   * the rest is escaped for JSON (control characters such as a tab).
    *
    * @param text the typed term
-   * @return the text to write between the quotes of "query"
+   * @return the text to write between the quotes of {@code "query"}
    */
-  private String escapeTerm(String text) {
+  String escapeTerm(String text) {
     String stripped = text.replaceAll(SPACE_CHARACTERS, " ")
                           .replaceAll("[\\Q+-!():^[]\"{}~*?|&/\\E\\\\]", " ")
                           .replaceAll(OPERATOR_WORD, " ")
@@ -291,6 +419,13 @@ public class TaskSearchConnector {
     return JSONValue.escape(stripped);
   }
 
+  /**
+   * Builds the sort of a filter that names a sort field: the date of last
+   * update, in the filter's direction, ascending or descending only.
+   *
+   * @param filter the filter
+   * @return the sort clause
+   */
   private String buildSortQuery(TaskSearchFilter filter) {
     String sortFiled = filter.getSortField();
     String sortDirection = "asc".equalsIgnoreCase(filter.getSortDirection()) ? "asc" : "desc";
@@ -298,5 +433,33 @@ public class TaskSearchConnector {
     case "date" -> SORTING_QUERY.replace("@sortField@", "lastUpdatedDate").replace("@sortOrder@", sortDirection);
     default -> DEFAULT_SORTING_QUERY;
     };
+  }
+
+  /**
+   * Reads the contributed tasks' boost: a number from
+   * {@link #MIN_CONTRIBUTED_BOOST} to {@link #MAX_CONTRIBUTED_BOOST}; an unset
+   * value gives the default, and an invalid one the default and a warning.
+   *
+   * @param value the property's value
+   * @return the boost
+   */
+  static double parseContributedBoost(String value) {
+    if (StringUtils.isBlank(value)) {
+      return DEFAULT_CONTRIBUTED_BOOST;
+    }
+    try {
+      double boost = Double.parseDouble(value.trim());
+      if (boost >= MIN_CONTRIBUTED_BOOST && boost <= MAX_CONTRIBUTED_BOOST) {
+        return boost;
+      }
+    } catch (NumberFormatException e) {
+      // falls through to the warning
+    }
+    LOG.warn("Property task.search.contributed.boost '{}' is not a number from {} to {}, the default {} is used",
+             value,
+             MIN_CONTRIBUTED_BOOST,
+             MAX_CONTRIBUTED_BOOST,
+             DEFAULT_CONTRIBUTED_BOOST);
+    return DEFAULT_CONTRIBUTED_BOOST;
   }
 }
