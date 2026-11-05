@@ -82,13 +82,13 @@ public class TaskServiceImpl implements TaskService {
     /** The actions whose latest entry tells the assignee of a task */
     private static final List<String> ASSIGNEE_ACTIONS = List.of("assign", "unassign");
 
-    /** The most change log entries a task's changes come with (EXO-91902). */
     /**
      * The most tasks all contributors together add to one keyword search: the
      * ids are written into the search request.
      */
     static final int MAX_CONTRIBUTED_TASKS = 1000;
 
+    /** The most change log entries a task's changes come with (EXO-91902). */
     private static final int CHANGE_LOG_LIMIT = 100;
 
     private static final Log LOG = ExoLogger.getExoLogger(TaskServiceImpl.class);
