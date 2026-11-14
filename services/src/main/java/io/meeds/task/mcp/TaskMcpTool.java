@@ -351,18 +351,30 @@ public class TaskMcpTool implements McpToolPlugin {
    * name holds any one of its words. Each
    * project comes as a list item, without its description, statuses or
    * labels, which {@link #getProjectById(Long)} returns.
+   * <p>
+   * With {@code managed_only}, only the projects the current user manages
+   * among those listed: those the user can edit, named among their managers
+   * or holding one of their memberships, a project of a space naming the
+   * managers of that space, as {@link ProjectDto#canEdit(Identity)} reads
+   * them; otherwise the projects the user manages or takes part in. The
+   * listed projects are then read in chunks as in a run limited to a space,
+   * with the same count.
    *
    * @param spaceId the space whose projects are listed, null or not positive
    *          for the projects of the current user
    * @param offset the first project returned
    * @param limit the most projects returned, {@value #MAX_LIMIT} at most
    * @param name words of the name of the projects listed, blank for any
+   * @param managedOnly true for the projects the current user manages only,
+   *          null or false for those the user manages or takes part in
    * @return the projects, with their count and whether more remain
    */
   public ProjectCollectionModel listProjects(Long spaceId,
                                              Integer offset,
                                              Integer limit,
-                                             String name) {
+                                             String name,
+                                             Boolean managedOnly) {
+    boolean managed = Boolean.TRUE.equals(managedOnly);
     boolean spaceGiven = spaceId != null && spaceId > 0;
     Space space = spaceGiven ? spaceService.getSpaceById(spaceId) : null;
     int usedOffset = getOffset(offset);
@@ -372,8 +384,9 @@ public class TaskMcpTool implements McpToolPlugin {
       return toProjectCollection(Collections.emptyList(), usedOffset, usedLimit, 0);
     }
     ProjectScope scope = getProjectScope(space);
-    if (space != null && isSpaceScoped()) {
-      return listSpaceProjects(space, scope, keyword, usedOffset, usedLimit);
+    Space scannedSpace = space != null && isSpaceScoped() ? space : null;
+    if (scannedSpace != null || managed) {
+      return listSpaceProjects(scannedSpace, scope, keyword, managed, usedOffset, usedLimit);
     }
     ProjectQuery allWords = getAllWordsQuery(scope, keyword);
     if (allWords != null) {
@@ -649,25 +662,30 @@ public class TaskMcpTool implements McpToolPlugin {
    * word, those whose name holds any one of its words. Each selection is read
    * by {@link #scanSpaceProjects}.
    *
-   * @param space an existing space
+   * @param space an existing space, or null for the projects of any space
    * @param scope the projects the listing selects
    * @param keyword words of the name of the projects, null for any
+   * @param managed true for the projects the current user can edit only
    * @param offset the first project returned, not negative
    * @param limit the most projects returned, positive
    * @return the projects of that space among those the scope selects, with
    *         the count described on
-   *         {@link #listProjects(Long, Integer, Integer, String)}
+   *         {@link #listProjects(Long, Integer, Integer, String, Boolean)}
    */
   private ProjectCollectionModel listSpaceProjects(Space space,
                                                    ProjectScope scope,
                                                    String keyword,
+                                                   boolean managed,
                                                    int offset,
                                                    int limit) {
     ProjectQuery allWords = getAllWordsQuery(scope, keyword);
     if (allWords != null) {
       List<ProjectDto> ofSpace = Collections.emptyList();
       if (projectService.countProjects(allWords) > 0) {
-        ofSpace = scanSpaceProjects(space, (from, size) -> projectService.findProjects(allWords, from, size), offset + limit + 1);
+        ofSpace = scanSpaceProjects(space,
+                                    managed,
+                                    (from, size) -> projectService.findProjects(allWords, from, size),
+                                    offset + limit + 1);
       }
       if (!ofSpace.isEmpty() || !hasSeveralWords(keyword)) {
         return toSpaceProjectCollection(ofSpace, offset, limit);
@@ -675,6 +693,7 @@ public class TaskMcpTool implements McpToolPlugin {
     }
     ProjectQuery anyWord = getAnyWordQuery(scope, keyword);
     List<ProjectDto> ofSpace = scanSpaceProjects(space,
+                                                 managed,
                                                  (from, size) -> projectService.findProjects(anyWord, from, size),
                                                  offset + limit + 1);
     return toSpaceProjectCollection(ofSpace, offset, limit);
@@ -682,12 +701,14 @@ public class TaskMcpTool implements McpToolPlugin {
 
   /**
    * Scans a selection of projects in chunks of {@value #SPACE_SCAN_CHUNK},
-   * in its order, and keeps those of the space the current user can view.
+   * in its order, and keeps those of the space the current user can view,
+   * and only those the user can edit when asked.
    * The scan stops once the wanted number of projects is kept, so that one
    * more kept project than the offset and the page tells exactly that more
    * remain.
    *
-   * @param space an existing space
+   * @param space an existing space, or null for the projects of any space
+   * @param managed true to keep the projects the current user can edit only
    * @param reader reads the projects of the selection from an offset, at
    *          most a given number of them
    * @param wanted the number of kept projects that stops the scan
@@ -695,6 +716,7 @@ public class TaskMcpTool implements McpToolPlugin {
    *         most the wanted number
    */
   private List<ProjectDto> scanSpaceProjects(Space space,
+                                             boolean managed,
                                              BiFunction<Integer, Integer, List<ProjectDto>> reader,
                                              int wanted) {
     List<ProjectDto> ofSpace = new ArrayList<>();
@@ -707,8 +729,14 @@ public class TaskMcpTool implements McpToolPlugin {
       finished = read < SPACE_SCAN_CHUNK;
       from += read;
       for (int i = 0; i < read && ofSpace.size() < wanted; i++) {
-        if (chunk.get(i).canView(identity) && isProjectOfSpace(chunk.get(i), space)) {
-          ofSpace.add(chunk.get(i));
+        ProjectDto project = chunk.get(i);
+        // FIXME: managed_only filters the visible projects down to the ones the
+        // user can edit; reconcile it with develop's project visibility when the
+        // eXip coming from feature/rtd is productized (EXO-94373).
+        if (project.canView(identity)
+            && (space == null || isProjectOfSpace(project, space))
+            && (!managed || project.canEdit(identity))) {
+          ofSpace.add(project);
         }
       }
     }
