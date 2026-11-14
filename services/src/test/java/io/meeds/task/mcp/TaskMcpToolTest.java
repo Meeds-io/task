@@ -2972,7 +2972,7 @@ public class TaskMcpToolTest {
     lenient().when(project.getDescription()).thenReturn("<p>A long description</p>");
     when(project.getManager()).thenReturn(Collections.emptySet());
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, null));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, null, null));
 
     assertEquals(1, result.getProjects().size());
     assertEquals(0, result.getUsedOffset());
@@ -3043,7 +3043,7 @@ public class TaskMcpToolTest {
     when(projectService.findProjects(any(ProjectQuery.class), anyInt(), anyInt())).thenReturn(Collections.emptyList());
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(0);
 
-    runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, "  Q3 Roadmap  "));
+    runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, "  Q3 Roadmap  ", null));
     ArgumentCaptor<ProjectQuery> listed = ArgumentCaptor.forClass(ProjectQuery.class);
     verify(projectService).findProjects(listed.capture(), eq(0), eq(10));
     assertNameQuery(listed.getValue(), AggregateCondition.OR, "%q3%", "%roadmap%");
@@ -3052,7 +3052,7 @@ public class TaskMcpToolTest {
     assertAllWordsQuery(counted.getAllValues().get(0), "%q3%", "%roadmap%");
     assertNameQuery(counted.getAllValues().get(1), AggregateCondition.OR, "%q3%", "%roadmap%");
 
-    runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, " "));
+    runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, " ", null));
     verify(projectService, times(2)).findProjects(listed.capture(), eq(0), eq(10));
     assertNameQuery(listed.getAllValues().get(listed.getAllValues().size() - 1), null);
     verify(projectService, times(3)).countProjects(counted.capture());
@@ -3061,7 +3061,7 @@ public class TaskMcpToolTest {
 
     givenSpaceTheUserIsMemberOf();
     currentSpaceScoped = true;
-    runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Q3 Roadmap"));
+    runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Q3 Roadmap", null));
     ArgumentCaptor<ProjectQuery> scanned = ArgumentCaptor.forClass(ProjectQuery.class);
     verify(projectService).findProjects(scanned.capture(), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK));
     assertNameQuery(scanned.getValue(), AggregateCondition.OR, "%q3%", "%roadmap%");
@@ -3079,7 +3079,7 @@ public class TaskMcpToolTest {
   public void listProjectsByOneWordNameNeverFallsBack() throws Exception { // NOSONAR
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(0);
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, "  Roadmap "));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, "  Roadmap ", null));
     assertTrue(result.getProjects().isEmpty());
     assertEquals(0L, result.getCount());
     assertFalse(result.isHasMore());
@@ -3087,7 +3087,7 @@ public class TaskMcpToolTest {
 
     givenSpaceTheUserIsMemberOf();
     currentSpaceScoped = true;
-    ProjectCollectionModel ofSpace = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Roadmap"));
+    ProjectCollectionModel ofSpace = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Roadmap", null));
     assertTrue(ofSpace.getProjects().isEmpty());
     assertEquals(0L, ofSpace.getCount());
     verify(projectService, times(2)).countProjects(any(ProjectQuery.class));
@@ -3111,7 +3111,7 @@ public class TaskMcpToolTest {
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(1);
     when(projectService.findProjects(any(ProjectQuery.class), eq(2), eq(5))).thenReturn(List.of(board));
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, 2, 5, " Big Board 50 "));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, 2, 5, " Big Board 50 ", null));
 
     assertEquals(List.of(1L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(1L, result.getCount());
@@ -3140,7 +3140,7 @@ public class TaskMcpToolTest {
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(0, 3);
     when(projectService.findProjects(any(ProjectQuery.class), eq(2), eq(5))).thenReturn(List.of(onboarding));
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, 2, 5, " Big Board 50 "));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, 2, 5, " Big Board 50 ", null));
 
     assertEquals(List.of(4L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(3L, result.getCount());
@@ -3166,7 +3166,7 @@ public class TaskMcpToolTest {
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(3);
     when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK))).thenReturn(projects);
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, 0, 1, "Big Board"));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, 0, 1, "Big Board", null));
 
     assertEquals(List.of(1L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertTrue(result.isHasMore());
@@ -3200,17 +3200,112 @@ public class TaskMcpToolTest {
                                      eq(0),
                                      eq(TaskMcpTool.SPACE_SCAN_CHUNK))).thenReturn(List.of(ofOtherSpace));
 
-    ProjectCollectionModel none = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Big Board"));
+    ProjectCollectionModel none = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Big Board", null));
     assertEquals(List.of(4L), none.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(1L, none.getCount());
     verify(projectService, never()).findProjects(withWords(AggregateCondition.AND, "%big%", "%board%"), anyInt(), anyInt());
 
-    ProjectCollectionModel otherSpace = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Big Board"));
+    ProjectCollectionModel otherSpace = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Big Board", null));
     assertEquals(List.of(4L), otherSpace.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(1L, otherSpace.getCount());
     verify(projectService, times(2)).findProjects(withWords(AggregateCondition.OR, "%big%", "%board%"),
                                                   eq(0),
                                                   eq(TaskMcpTool.SPACE_SCAN_CHUNK));
+  }
+
+  /**
+   * With managed_only, the listing reads the projects the user can see, as
+   * without it, and keeps those the user can edit, in their order; the count
+   * is the number kept. managed_only false, like no managed_only, lists every
+   * project the user can see. Mutants: the edit right not checked with
+   * managed_only; the edit right checked without it; managed_only taken as
+   * true by default.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listProjectsManagedOnlyListsTheProjectsTheUserManages() throws Exception { // NOSONAR
+    ProjectDto managedProject = managedProject(listedProject(1L, null));
+    ProjectDto takesPart = listedProject(2L, null);
+    when(projectService.findProjects(withWords(null), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK))).thenReturn(List.of(takesPart,
+                                                                                                                    managedProject));
+
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, null, true));
+
+    assertEquals(List.of(1L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
+    assertEquals(1L, result.getCount());
+    assertFalse(result.isHasMore());
+    ArgumentCaptor<ProjectQuery> scanned = ArgumentCaptor.forClass(ProjectQuery.class);
+    verify(projectService).findProjects(scanned.capture(), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK));
+    assertNameQuery(scanned.getValue(), null);
+
+    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(10))).thenReturn(List.of(takesPart, managedProject));
+    when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(2);
+    for (Boolean managedOnly : new Boolean[] { false, null }) {
+      ProjectCollectionModel every = runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, null, managedOnly));
+      assertEquals(List.of(2L, 1L), every.getProjects().stream().map(ProjectListItemModel::getId).toList());
+      assertEquals(2L, every.getCount());
+    }
+  }
+
+  /**
+   * With managed_only and a name, the query of every word and, when no
+   * project holds them all, the one of any word are those of the listing
+   * without managed_only, and only the projects the user can edit are kept.
+   * Mutant: the edit right not checked on the any-word fallback.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listProjectsManagedOnlyByNameKeepsTheManagedProjects() throws Exception { // NOSONAR
+    when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(0);
+    ProjectDto onboarding = managedProject(listedProject(4L, null));
+    ProjectDto takesPart = listedProject(5L, null);
+    when(projectService.findProjects(withWords(AggregateCondition.OR, "%big%", "%board%", "%50%"),
+                                     eq(0),
+                                     eq(TaskMcpTool.SPACE_SCAN_CHUNK))).thenReturn(List.of(onboarding, takesPart));
+
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(null, 0, 5, " Big Board 50 ", true));
+
+    assertEquals(List.of(4L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
+    assertEquals(1L, result.getCount());
+    ArgumentCaptor<ProjectQuery> counted = ArgumentCaptor.forClass(ProjectQuery.class);
+    verify(projectService).countProjects(counted.capture());
+    assertAllWordsQuery(counted.getValue(), "%big%", "%board%", "%50%");
+    ArgumentCaptor<ProjectQuery> scanned = ArgumentCaptor.forClass(ProjectQuery.class);
+    verify(projectService).findProjects(scanned.capture(), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK));
+    assertNameQuery(scanned.getValue(), AggregateCondition.OR, "%big%", "%board%", "%50%");
+  }
+
+  /**
+   * In a run limited to a space, managed_only keeps the projects of the space
+   * the user can edit. Mutants: the edit right not checked; the space not
+   * checked with managed_only.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listProjectsOfASpaceManagedOnlyKeepsTheManagedProjects() throws Exception { // NOSONAR
+    givenSpaceTheUserIsMemberOf();
+    currentSpaceScoped = true;
+    List<ProjectDto> projects = List.of(managedProject(listedProject(1L, 10L)),
+                                        managedProject(listedProject(2L, 11L)),
+                                        listedProject(3L, 10L));
+    when(projectService.findProjects(withWords(null), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK))).thenReturn(projects);
+
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null, true));
+
+    assertEquals(List.of(1L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
+    assertEquals(1L, result.getCount());
+  }
+
+  /**
+   * @param project a project the tool can render
+   * @return the same project, which the current user can edit
+   */
+  private ProjectDto managedProject(ProjectDto project) {
+    lenient().when(project.canEdit(currentIdentity)).thenReturn(true);
+    return project;
   }
 
   /**
@@ -3324,11 +3419,11 @@ public class TaskMcpToolTest {
     }
     when(projectService.findProjects(withWords(null), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK))).thenReturn(projects);
 
-    ProjectCollectionModel first = runWithDateFormatMockResult(() -> tool.listProjects(10L, 0, 2, null));
+    ProjectCollectionModel first = runWithDateFormatMockResult(() -> tool.listProjects(10L, 0, 2, null, null));
     assertTrue(first.isHasMore());
     assertEquals(Integer.valueOf(2), first.getNextOffset());
 
-    ProjectCollectionModel last = runWithDateFormatMockResult(() -> tool.listProjects(10L, 2, 2, null));
+    ProjectCollectionModel last = runWithDateFormatMockResult(() -> tool.listProjects(10L, 2, 2, null, null));
     assertEquals(List.of(3L, 4L), last.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertFalse(last.isHasMore());
     assertNull(last.getNextOffset());
@@ -3660,7 +3755,7 @@ public class TaskMcpToolTest {
     runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 101, null, null, null, null, null, null, null));
     verify(taskService, times(2)).findLastUpdatedTasks(any(), eq(0), eq(100));
 
-    ProjectCollectionModel projects = runWithDateFormatMockResult(() -> tool.listProjects(null, null, 101, null));
+    ProjectCollectionModel projects = runWithDateFormatMockResult(() -> tool.listProjects(null, null, 101, null, null));
     verify(projectService).findProjects(any(ProjectQuery.class), eq(0), eq(100));
     assertEquals(100, projects.getUsedLimit());
 
@@ -3823,7 +3918,7 @@ public class TaskMcpToolTest {
                                                                                                                           inNoSpace,
                                                                                                                           inSpaceToo));
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null, null));
 
     assertEquals(List.of(1L, 4L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(2L, result.getCount());
@@ -3846,7 +3941,7 @@ public class TaskMcpToolTest {
     when(projectService.findProjects(withWords(null), eq(0), eq(10))).thenReturn(List.of(inSpace, shared));
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(2);
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null, null));
 
     assertEquals(List.of(1L, 2L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(2L, result.getCount());
@@ -3876,14 +3971,14 @@ public class TaskMcpToolTest {
                                                                                                                           second,
                                                                                                                           third));
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, 1, 1, null));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, 1, 1, null, null));
 
     assertEquals(List.of(3L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(3L, result.getCount());
     assertEquals(1, result.getUsedOffset());
     assertEquals(1, result.getUsedLimit());
 
-    ProjectCollectionModel clamped = runWithDateFormatMockResult(() -> tool.listProjects(10L, -4, -2, null));
+    ProjectCollectionModel clamped = runWithDateFormatMockResult(() -> tool.listProjects(10L, -4, -2, null, null));
     assertEquals(List.of(1L, 3L, 4L), clamped.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(0, clamped.getUsedOffset());
     assertEquals(10, clamped.getUsedLimit());
@@ -3906,7 +4001,7 @@ public class TaskMcpToolTest {
     }
     when(projectService.findProjects(withWords(null), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK))).thenReturn(chunk);
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, 0, 2, null));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, 0, 2, null, null));
 
     assertEquals(List.of(1L, 2L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(3L, result.getCount());
@@ -3936,7 +4031,7 @@ public class TaskMcpToolTest {
                                                                                                                                                       minetoo,
                                                                                                                                                       theirs));
 
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null, null));
 
     assertEquals(List.of(100L, 101L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(2L, result.getCount());
@@ -3955,13 +4050,13 @@ public class TaskMcpToolTest {
     ProjectDto other = listedProject(2L, 11L);
     when(projectService.findProjects(withWords(null), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK)))
                                                                                                       .thenReturn(List.of(other));
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null, null));
     assertEquals(0, result.getProjects().size());
     assertEquals(0L, result.getCount());
 
     when(projectService.findProjects(withWords(null), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK)))
                                                                                                       .thenReturn(Collections.emptyList());
-    result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null));
+    result = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null, null));
     assertEquals(0L, result.getCount());
   }
 
@@ -4092,9 +4187,9 @@ public class TaskMcpToolTest {
 
     for (boolean scoped : new boolean[] { false, true }) {
       currentSpaceScoped = scoped;
-      assertEquals(0L, runWithDateFormatMockResult(() -> tool.listProjects(10L, 5, 20, null)).getCount());
+      assertEquals(0L, runWithDateFormatMockResult(() -> tool.listProjects(10L, 5, 20, null, null)).getCount());
     }
-    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, 5, 20, null));
+    ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(10L, 5, 20, null, null));
 
     assertEquals(0, result.getProjects().size());
     assertEquals(0L, result.getCount());
@@ -4114,7 +4209,7 @@ public class TaskMcpToolTest {
   public void listProjectsOfAnUnknownSpaceIsEmpty() throws Exception { // NOSONAR
     for (boolean scoped : new boolean[] { false, true }) {
       currentSpaceScoped = scoped;
-      ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(99L, 5, 20, null));
+      ProjectCollectionModel result = runWithDateFormatMockResult(() -> tool.listProjects(99L, 5, 20, null, null));
 
       assertEquals(0, result.getProjects().size());
       assertEquals(0L, result.getCount());
@@ -4133,7 +4228,7 @@ public class TaskMcpToolTest {
                                                               new MembershipEntry("/spaces/other", "member")));
     when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listProjects(10L, null, null, null);
+    tool.listProjects(10L, null, null, null, null);
 
     ArgumentCaptor<ProjectQuery> listQuery = ArgumentCaptor.forClass(ProjectQuery.class);
     ArgumentCaptor<ProjectQuery> countQuery = ArgumentCaptor.forClass(ProjectQuery.class);
@@ -4170,7 +4265,7 @@ public class TaskMcpToolTest {
     ArgumentCaptor<ProjectQuery> query = ArgumentCaptor.forClass(ProjectQuery.class);
     when(projectService.findProjects(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listProjects(10L, null, null, null);
+    tool.listProjects(10L, null, null, null, null);
 
     ProjectQuery listQuery = query.getAllValues().get(query.getAllValues().size() - 1);
     assertEquals(Collections.singletonList(PROJECT_ID), valuesOf(listQuery.getCondition(), Conditions.ID));
@@ -4186,7 +4281,7 @@ public class TaskMcpToolTest {
     when(currentIdentity.getUserId()).thenReturn("mary");
     when(currentIdentity.getMemberships()).thenReturn(Collections.singletonList(new MembershipEntry("/spaces/space1")));
 
-    tool.listProjects(10L, null, null, null);
+    tool.listProjects(10L, null, null, null, null);
 
     ArgumentCaptor<ProjectQuery> listQuery = ArgumentCaptor.forClass(ProjectQuery.class);
     verify(projectService).findProjects(listQuery.capture(), eq(0), eq(10));
@@ -4295,7 +4390,7 @@ public class TaskMcpToolTest {
     when(projectService.findProjects(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(0);
 
-    tool.listProjects(null, null, null, null);
+    tool.listProjects(null, null, null, null, null);
 
     ProjectQuery listQuery = query.getAllValues().get(query.getAllValues().size() - 1);
     assertTrue(valuesOf(listQuery.getCondition(), Conditions.MANAGER).contains("member:/platform/users"));
@@ -4326,20 +4421,20 @@ public class TaskMcpToolTest {
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(2);
 
     currentSpaceScoped = false;
-    ProjectCollectionModel plain = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null));
+    ProjectCollectionModel plain = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null, null));
     assertEquals(List.of(1L), plain.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertFalse(plain.isHasMore());
     assertNull(plain.getNextOffset());
 
     when(projectService.findProjects(withWords(AggregateCondition.AND, "%big%", "%board%"), eq(0), eq(10))).thenReturn(List.of(visible,
                                                                                                                          hidden));
-    ProjectCollectionModel byEveryWord = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Big Board"));
+    ProjectCollectionModel byEveryWord = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Big Board", null));
     assertEquals(List.of(1L), byEveryWord.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertFalse(byEveryWord.isHasMore());
     assertNull(byEveryWord.getNextOffset());
 
     currentSpaceScoped = true;
-    ProjectCollectionModel limited = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null));
+    ProjectCollectionModel limited = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null, null));
     assertEquals(List.of(1L), limited.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(1L, limited.getCount());
   }
@@ -4354,7 +4449,7 @@ public class TaskMcpToolTest {
   public void listProjectsReadsTheProjectsNamingTheUserOncePerListing() throws Exception { // NOSONAR
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(0);
 
-    runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, "Big Board"));
+    runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, "Big Board", null));
 
     verify(projectService, times(2)).countProjects(any(ProjectQuery.class));
     verify(projectService).findProjects(withWords(AggregateCondition.OR, "%big%", "%board%"), eq(0), eq(10));
