@@ -5856,7 +5856,8 @@ public class TaskMcpToolTest {
    * (EXO-94360). Mutants: the condition left out of the open or overdue
    * tasks' query; a board the user cannot edit kept; managed_only taken as
    * true by default; the managed boards not counted, or counted among the
-   * boards the user cannot edit.
+   * boards the user cannot edit, or counted with a project, whose counts
+   * reach that board only.
    *
    * @throws Exception never
    */
@@ -5875,6 +5876,8 @@ public class TaskMcpToolTest {
 
     TaskCollectionModel all = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, true);
     tool.listTasks(5L, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true);
+    // grouped on one board: its counts reach that board only, so no total of the managed boards
+    TaskCollectionModel oneBoard = tool.listTasks(5L, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, true);
     tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false);
 
     assertNameQuery(managed.getValue(), null);
@@ -5892,7 +5895,9 @@ public class TaskMcpToolTest {
     TaskQuery project = counted.getAllValues().get(1);
     assertTrue(narrowedToManagedBoards(project));
     assertTrue(conjunction(project).stream().anyMatch(c -> isSingle(c, SingleCondition.IN, Conditions.TASK_PROJECT, List.of(5L))));
-    assertFalse(narrowedToManagedBoards(counted.getAllValues().get(2)));
+    assertFalse(narrowedToManagedBoards(counted.getAllValues().get(counted.getAllValues().size() - 1)));
+    assertNull(oneBoard.getManagedProjectCount());
+    assertEquals("4 open tasks in 1 of 1 board the user manages", oneBoard.getSummary());
   }
 
   /**
