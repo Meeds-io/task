@@ -516,6 +516,7 @@ public class TaskMcpToolTest {
     when(userAcl.getUserIdentity(OTHER_USER)).thenReturn(johnIdentity);
     when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    mockTheCurrentUserAsCreatorOf(task);
     when(taskService.updateTask(task)).thenReturn(task);
     when(spaceService.getSpaceById(12L)).thenReturn(space);
     when(spaceService.isMember(space, OTHER_USER)).thenReturn(false);
@@ -2696,8 +2697,8 @@ public class TaskMcpToolTest {
     TaskDto task = mockTask();
     CommentDto comment = mock(CommentDto.class);
 
-    when(taskService.getTask(TASK_ID)).thenReturn(task);
-    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    mockAccessibleTask(TASK_ID, task);
+    mockTheCurrentUserAsCreatorOf(task);
     when(commentService.addComment(task, USER, COMMENT)).thenReturn(comment);
     when(comment.getId()).thenReturn(22L);
     when(comment.getComment()).thenReturn(COMMENT);
@@ -2711,16 +2712,18 @@ public class TaskMcpToolTest {
 
   /**
    * A task is commented on by the rule of its comment endpoints, the task's
-   * edit right, not by the right to see it. On a task of a space project
-   * whose managers are the space's and whose only participator is another
-   * user, a plain member of the space may see the task and may not edit it:
-   * the comment is refused, saying the task is not editable for that user.
-   * The task's creator, outside the space, may comment, so may a manager of
-   * the project and a coworker. The tool's ACL answers by the real
-   * {@link TaskAclPlugin}, over the real task and project rules, so the test
-   * holds the rule and not the call. Mutants: the view right checked instead
-   * of the edit right, the check inverted, the check always refusing, the
-   * refusal saying the task is not accessible.
+   * edit right or its creator, not by the right to see it. On a task of a
+   * space project whose managers are the space's and whose only participator
+   * is another user, a plain member of the space may see the task and may not
+   * edit it: the comment is refused, saying the task is not editable for that
+   * user. The task's creator, outside the space, may comment though they may
+   * not edit it, so may a manager of the project and a coworker. The tool's
+   * ACL answers the right to see the task, and its identity the rule of the
+   * comment, by the real {@link TaskAclPlugin} and the real task and project
+   * rules, so the test holds the rule and not the call. Mutants: the view
+   * right checked instead of the comment rule, the edit right checked instead
+   * of it (the creator outside the space refused), the check inverted, the
+   * check always refusing, the refusal saying the task is not accessible.
    *
    * @throws Exception never
    */
@@ -2746,6 +2749,7 @@ public class TaskMcpToolTest {
     when(comment.getCreatedTime()).thenReturn(new Date());
     when(comment.getAuthor()).thenReturn(USER);
     Identity[] viewer = givenTheTaskRuleOfThePlugin();
+    when(userAcl.getUserIdentity(USER)).thenAnswer(invocation -> viewer[0]);
 
     viewer[0] = aViewerWhoMayNotEdit();
     assertMayViewButNotEdit(viewer[0]);
@@ -2935,8 +2939,8 @@ public class TaskMcpToolTest {
     Space space = mock(Space.class);
     String mentionsAMember = "Please check @mary";
     String mentionsAnOutsider = "Please check @mary and @" + OTHER_USER;
-    when(taskService.getTask(TASK_ID)).thenReturn(task);
-    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    mockAccessibleTask(TASK_ID, task);
+    mockTheCurrentUserAsCreatorOf(task);
     when(commentService.addComment(eq(task), eq(USER), anyString())).thenReturn(comment);
     when(comment.getId()).thenReturn(22L);
     when(comment.getComment()).thenReturn(COMMENT);
@@ -5077,6 +5081,17 @@ public class TaskMcpToolTest {
   private void mockAccessibleTask(long taskId, TaskDto task) {
     when(taskService.getTask(taskId)).thenReturn(task);
     when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), USER)).thenReturn(true);
+  }
+
+  /**
+   * Makes the current user the creator of a task, who comments on it by the
+   * rule of its comment endpoints whatever their other rights on it.
+   *
+   * @param task a task mock the task service returns
+   */
+  private void mockTheCurrentUserAsCreatorOf(TaskDto task) {
+    lenient().when(task.getCreatedBy()).thenReturn(USER);
+    lenient().when(userAcl.getUserIdentity(USER)).thenReturn(currentIdentity);
   }
 
   /**
