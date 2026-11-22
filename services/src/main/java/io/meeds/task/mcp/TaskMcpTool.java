@@ -1425,11 +1425,15 @@ public class TaskMcpTool implements McpToolPlugin {
 
   /**
    * Comments on a task the current user may comment on, by the rule of the
-   * task's comment endpoints: the task's edit right (its creator, assignee
-   * and coworkers, the members of its project and the platform
-   * administrators), which is narrower than the right to see it. Every user
-   * the text mentions is notified, so in a call limited to a space each one
-   * must be a member or a super manager of that space.
+   * task's comment endpoints
+   * ({@link TaskUtil#hasCommentPermission(TaskService, TaskDto, Identity)}):
+   * the right to edit the task (its assignee and coworkers, the members of
+   * its project, the platform administrators, and its creator while a member
+   * of its project's space) or having created it, from outside that space
+   * too, such as the requester of a process request. That is narrower than
+   * the right to see the task. Every user the text mentions is notified, so
+   * in a call limited to a space each one must be a member or a super manager
+   * of that space.
    *
    * @param taskId the task
    * @param text the comment, which may mention users
@@ -1443,7 +1447,7 @@ public class TaskMcpTool implements McpToolPlugin {
    */
   @SneakyThrows
   public TaskCommentModel addTaskComment(long taskId, String text) throws ObjectNotFoundException, IllegalAccessException {
-    TaskDto task = getEditableTask(taskId);
+    TaskDto task = getCommentableTask(taskId);
     checkScopeSpaceMembers(() -> MentionUtils.getMentionedUsernames(text));
     CommentDto taskComment = commentService.addComment(task, getCurrentUserName(), text);
     return toTaskCommentModel(taskComment, taskId, getUrl(task));
@@ -1833,6 +1837,30 @@ public class TaskMcpTool implements McpToolPlugin {
     }
   }
 
+  /**
+   * Gets a task the current user can comment on, by the rule of the task's
+   * comment endpoints, which is wider than the edit right: its creator
+   * comments from outside the space of its project, where they no longer edit.
+   * A task that does not exist and a task the user can't even access are
+   * refused alike, as not found: only a user who can see the task learns that
+   * they may not comment on it.
+   *
+   * @param taskId the task
+   * @return the task
+   * @throws ObjectNotFoundException when the task doesn't exist or the current
+   *           user can't access it
+   * @throws IllegalAccessException when the current user can access the task
+   *           but may not comment on it
+   */
+  private TaskDto getCommentableTask(long taskId) throws ObjectNotFoundException, IllegalAccessException {
+    TaskDto task = getAccessibleTask(taskId);
+    String username = getCurrentUserName();
+    if (!TaskUtil.hasCommentPermission(taskService, task, userAcl.getUserIdentity(username))) {
+      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, username));
+    }
+    return task;
+  }
+
   public ProjectModel updateProject(Long projectId,
                                     String name,
                                     String description,
@@ -2083,10 +2111,11 @@ public class TaskMcpTool implements McpToolPlugin {
 
   /**
    * Gets a task the current user can access. Every tool that takes a task
-   * identifier reads the task here or in {@link #getEditableTask}: a task that
-   * does not exist and a task the user can't access are refused with the same
-   * exception and the same message, which names the identifier given and no
-   * user, so that no tool tells a hidden task from a missing one.
+   * identifier reads the task here, in {@link #getEditableTask} or in
+   * {@link #getCommentableTask}: a task that does not exist and a task the
+   * user can't access are refused with the same exception and the same
+   * message, which names the identifier given and no user, so that no tool
+   * tells a hidden task from a missing one.
    *
    * @param taskId the task
    * @return the task
