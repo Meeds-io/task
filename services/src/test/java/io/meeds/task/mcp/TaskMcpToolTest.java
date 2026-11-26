@@ -32,6 +32,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.intThat;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
@@ -50,6 +51,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Collections;
@@ -92,6 +94,7 @@ import org.exoplatform.task.dao.ProjectQuery;
 import org.exoplatform.task.dao.TaskQuery;
 import org.exoplatform.task.dao.condition.AggregateCondition;
 import org.exoplatform.task.dao.condition.Condition;
+import org.exoplatform.task.dao.condition.Conditions;
 import org.exoplatform.task.dao.condition.LoggedSince;
 import org.exoplatform.task.dao.condition.SingleCondition;
 import org.exoplatform.task.domain.Priority;
@@ -151,11 +154,10 @@ public class TaskMcpToolTest {
   /**
    * The roles a query of the projects of space 10 tests, in order, for the
    * user {@link #givenSpaceTheUserIsMemberOf()} gives: the roles of the space
-   * group, then the user's id and memberships.
+   * group, then the user's memberships, without the user's id.
    */
   private static final List<Set<String>> SPACE_TEST_SCOPE = List.of(Set.of("manager:/spaces/test", "member:/spaces/test"),
-                                                                    Set.of(USER,
-                                                                           "*:/spaces/test",
+                                                                    Set.of("*:/spaces/test",
                                                                            "member:/spaces/test",
                                                                            "*:/spaces/other",
                                                                            "manager:/spaces/other"));
@@ -259,6 +261,9 @@ public class TaskMcpToolTest {
              .thenAnswer(invocation -> queryBuilder.getAssignedTasksQuery(invocation.getArgument(0), invocation.getArgument(1)));
     lenient().when(taskService.getTaskChanges(any(), any(), anyBoolean())).thenReturn(new TaskChanges(List.of(), null));
     lenient().when(taskService.getTasksChanges(any(), any())).thenReturn(Map.of());
+    // the user is mentioned on the tasks listed, so they stay visible to the
+    // user: a listing without a project leaves out a task the user can't see
+    lenient().when(taskService.getMentionedUsers(anyLong())).thenReturn(Set.of(USER));
 
     tool = new TestableTaskMcpTool();
   }
@@ -1186,6 +1191,7 @@ public class TaskMcpToolTest {
   @Test
   public void listTasksOverdueOnlySelectsOpenTasksDueBeforeTodayInTheUsersZone() throws Exception {// NOSONAR
     TaskDto task = mockTask();
+    when(task.getAssignee()).thenReturn(USER);
     when(task.getDueDate()).thenReturn(Date.from(Instant.parse("2026-09-28T00:00:00+02:00")));
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.singletonList(task));
@@ -2095,6 +2101,7 @@ public class TaskMcpToolTest {
   @Test
   public void listProjectsShouldUseProjectCountAndReturnCollection() throws Exception { // NOSONAR
     ProjectDto project = mock(ProjectDto.class);
+    when(project.canView(currentIdentity)).thenReturn(true);
 
     when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(10))).thenReturn(Collections.singletonList(project));
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(1);
@@ -2224,7 +2231,7 @@ public class TaskMcpToolTest {
     assertEquals(0L, ofSpace.getCount());
     verify(projectService, times(2)).countProjects(any(ProjectQuery.class));
     verify(projectService, never()).findProjects(any(), any(), any(), anyInt(), anyInt());
-    verify(projectService, never()).findProjects(any(ProjectQuery.class), anyInt(), anyInt());
+    verify(projectService, never()).findProjects(any(ProjectQuery.class), anyInt(), intThat(limit -> limit > 0));
   }
 
   /**
@@ -2373,11 +2380,15 @@ public class TaskMcpToolTest {
     for (Condition condition : conditions.subList(0, membershipConditions)) {
       AggregateCondition membership = (AggregateCondition) condition;
       assertEquals(AggregateCondition.OR, membership.getType());
-      assertEquals(List.of("manager", "participator"),
-                   membership.getConditions().stream().map(c -> ((SingleCondition<?>) c).getField()).toList());
-      Object roles = ((SingleCondition<?>) membership.getConditions().get(0)).getValue();
-      assertFalse(((List<?>) roles).isEmpty());
-      assertEquals(roles, ((SingleCondition<?>) membership.getConditions().get(1)).getValue());
+      List<String> fields = membership.getConditions().stream().map(c -> ((SingleCondition<?>) c).getField()).toList();
+      // the roles, on the managers and the participants, and the projects selected by id
+      assertTrue(fields.toString(), List.of("manager", "participator").equals(fields)
+          || List.of("manager", "participator", "id").equals(fields) || List.of("id").equals(fields));
+      if (fields.get(0).equals("manager")) {
+        Object roles = ((SingleCondition<?>) membership.getConditions().get(0)).getValue();
+        assertFalse(((List<?>) roles).isEmpty());
+        assertEquals(roles, ((SingleCondition<?>) membership.getConditions().get(1)).getValue());
+      }
     }
     if (wordsType == null) {
       return;
@@ -3038,7 +3049,7 @@ public class TaskMcpToolTest {
 
     assertEquals(List.of(1L, 2L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(3L, result.getCount());
-    verify(projectService, times(1)).findProjects(any(ProjectQuery.class), anyInt(), anyInt());
+    verify(projectService, times(1)).findProjects(any(ProjectQuery.class), anyInt(), eq(TaskMcpTool.SPACE_SCAN_CHUNK));
     verify(spaceScopeResolver, never()).spaceOfProject(chunk.get(3));
   }
 
@@ -3068,7 +3079,7 @@ public class TaskMcpToolTest {
 
     assertEquals(List.of(100L, 101L), result.getProjects().stream().map(ProjectListItemModel::getId).toList());
     assertEquals(2L, result.getCount());
-    verify(projectService, times(2)).findProjects(any(ProjectQuery.class), anyInt(), anyInt());
+    verify(projectService, times(2)).findProjects(any(ProjectQuery.class), anyInt(), eq(TaskMcpTool.SPACE_SCAN_CHUNK));
   }
 
   /**
@@ -3200,6 +3211,7 @@ public class TaskMcpToolTest {
     lenient().when(statusService.getStatuses(id)).thenReturn(Collections.emptyList());
     lenient().when(labelService.findLabelsByProject(id, currentIdentity, 0, 100)).thenReturn(Collections.emptyList());
     lenient().when(spaceScopeResolver.spaceOfProject(project)).thenReturn(spaceId);
+    lenient().when(project.canView(currentIdentity)).thenReturn(true);
     return project;
   }
 
@@ -3266,15 +3278,43 @@ public class TaskMcpToolTest {
     ArgumentCaptor<ProjectQuery> countQuery = ArgumentCaptor.forClass(ProjectQuery.class);
     verify(projectService).findProjects(listQuery.capture(), eq(0), eq(10));
     verify(projectService).countProjects(countQuery.capture());
-    // a project of the space is matched by the user's id or by any membership the user holds
+    // the user's memberships, without the user's id: a project naming the user
+    // is selected by its id only while it grants a right
     List<Set<String>> expected = List.of(Set.of("manager:/spaces/space1", "member:/spaces/space1"),
-                                         Set.of("mary",
-                                                "*:/spaces/space1",
+                                         Set.of("*:/spaces/space1",
                                                 "member:/spaces/space1",
                                                 "*:/spaces/other",
                                                 "member:/spaces/other"));
     assertEquals(expected, inConditions(listQuery.getValue().getCondition()));
     assertEquals(expected, inConditions(countQuery.getValue().getCondition()));
+  }
+
+  /**
+   * In a space's listing too, a project of the space naming the user is
+   * selected by its id while the user is still a member of the space. Mutant:
+   * no project id passed in the space branch.
+   */
+  @Test
+  public void listProjectsOfASpaceSelectsTheProjectsNamingTheUserWhileTheyKeepTheRight() throws Exception { // NOSONAR
+    Space space = mock(Space.class);
+    when(spaceService.getSpaceById(10L)).thenReturn(space);
+    when(space.getGroupId()).thenReturn("/spaces/space1");
+    when(currentIdentity.getUserId()).thenReturn(USER);
+    when(currentIdentity.getMemberships()).thenReturn(Collections.singletonList(new MembershipEntry("/spaces/space1", "member")));
+    ProjectDto namedProject = new ProjectDto();
+    namedProject.setId(PROJECT_ID);
+    namedProject.setManager(new HashSet<>(Arrays.asList("manager:/spaces/space1")));
+    namedProject.setParticipator(new HashSet<>(Arrays.asList(USER)));
+    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenReturn(Arrays.asList(namedProject));
+    ArgumentCaptor<ProjectQuery> query = ArgumentCaptor.forClass(ProjectQuery.class);
+    when(projectService.findProjects(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
+
+    tool.listProjects(10L, null, null, null);
+
+    ProjectQuery listQuery = query.getAllValues().get(query.getAllValues().size() - 1);
+    assertEquals(Collections.singletonList(PROJECT_ID), valuesOf(listQuery.getCondition(), Conditions.ID));
+    assertFalse(valuesOf(listQuery.getCondition(), Conditions.PARTICIPATOR).contains(USER));
+    verify(projectService).countProjects(listQuery);
   }
 
   @Test
@@ -3290,7 +3330,7 @@ public class TaskMcpToolTest {
     ArgumentCaptor<ProjectQuery> listQuery = ArgumentCaptor.forClass(ProjectQuery.class);
     verify(projectService).findProjects(listQuery.capture(), eq(0), eq(10));
     assertEquals(List.of(Set.of("manager:/spaces/space1", "member:/spaces/space1"),
-                         Set.of("mary", "*:/spaces/space1", "manager:/spaces/space1", "member:/spaces/space1")),
+                         Set.of("*:/spaces/space1", "manager:/spaces/space1", "member:/spaces/space1")),
                  inConditions(listQuery.getValue().getCondition()));
   }
 
@@ -3308,6 +3348,158 @@ public class TaskMcpToolTest {
       }
     }
     return sets;
+  }
+
+  /**
+   * list_tasks without a project selects the tasks of the projects naming the
+   * user by id only for those that still grant a right, so its page and its
+   * count leave out the project of a space the user left. Mutant: the user's
+   * id left among the memberships, or the space project among the selected
+   * projects.
+   */
+  @Test
+  public void listTasksWithoutProjectQuerySelectsOnlyTheProjectsTheNamedUserKeeps() throws Exception {// NOSONAR
+    ProjectDto spaceProject = new ProjectDto();
+    spaceProject.setId(PROJECT_ID);
+    spaceProject.setManager(new HashSet<>(Arrays.asList(USER, "manager:/spaces/team")));
+    ProjectDto keptProject = new ProjectDto();
+    keptProject.setId(PROJECT_ID + 1);
+    keptProject.setParticipator(new HashSet<>(Arrays.asList(USER)));
+    when(currentIdentity.getMemberships()).thenReturn(Arrays.asList(new MembershipEntry("/platform/users", "member")));
+    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenReturn(Arrays.asList(spaceProject, keptProject));
+    ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
+    when(taskService.countTasks(any())).thenReturn(0);
+
+    tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null);
+
+    Condition condition = query.getValue().getCondition();
+    assertEquals(Collections.singletonList(PROJECT_ID + 1), valuesOf(condition, Conditions.TASK_PROJECT));
+    assertTrue(valuesOf(condition, Conditions.TASK_MANAGER).contains("member:/platform/users"));
+    assertFalse("the user's id is not a membership", valuesOf(condition, Conditions.TASK_MANAGER).contains(USER));
+    assertFalse(valuesOf(condition, Conditions.TASK_PARTICIPATOR).contains(USER));
+    verify(taskService).countTasks(query.getValue());
+  }
+
+  /**
+   * Defence in depth: whatever the query returns, a task the user can no
+   * longer see (a user named by id on a space project's managers who left the
+   * space) is dropped, the user's own assigned task stays; the page read both
+   * tasks, so no page remains after it. Mutants: the view filter of listTasks
+   * removed; the next offset counted from the tasks kept, which lists the
+   * own task again on a next page.
+   */
+  @Test
+  public void listTasksWithoutProjectDropsTheTasksOfASpaceProjectTheNamedManagerLeft() throws Exception {// NOSONAR
+    ProjectDto spaceProject = new ProjectDto();
+    spaceProject.setManager(new HashSet<>(Arrays.asList(USER, "manager:/spaces/team")));
+    spaceProject.setParticipator(Collections.singleton("member:/spaces/team"));
+    StatusDto status = new StatusDto();
+    status.setProject(spaceProject);
+    TaskDto departedTask = mock(TaskDto.class);
+    when(departedTask.getId()).thenReturn(77L);
+    when(departedTask.getStatus()).thenReturn(status);
+    when(taskService.getMentionedUsers(77L)).thenReturn(Collections.emptySet());
+    TaskDto ownTask = mockTask();
+    when(ownTask.getAssignee()).thenReturn(USER);
+    // the own task stays as the user's assignment, not as a mention
+    when(taskService.getMentionedUsers(TASK_ID)).thenReturn(Collections.emptySet());
+    when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(Arrays.asList(departedTask, ownTask));
+    when(taskService.countTasks(any())).thenReturn(2);
+
+    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null);
+
+    assertEquals(1, result.getTasks().size());
+    assertEquals(TASK_ID, ((TaskListItemModel) result.getTasks().get(0)).getId());
+    assertFalse(result.isHasMore());
+    assertNull(result.getNextOffset());
+  }
+
+  /**
+   * list_projects without a space selects, besides the memberships the user
+   * holds, only the projects naming the user by id that still grant a right:
+   * the page and the count come from the same query, so they stay consistent
+   * for a user who left a space. Mutant: the user's id left among the
+   * memberships, or the space project left among the selected projects.
+   */
+  @Test
+  public void listProjectsSelectsTheProjectsNamingTheUserOnlyWhileTheyKeepTheRight() throws Exception { // NOSONAR
+    ProjectDto spaceProject = new ProjectDto();
+    spaceProject.setId(PROJECT_ID);
+    spaceProject.setManager(new HashSet<>(Arrays.asList(USER, "manager:/spaces/team")));
+    ProjectDto keptProject = new ProjectDto();
+    keptProject.setId(PROJECT_ID + 1);
+    keptProject.setManager(new HashSet<>(Arrays.asList(USER)));
+    when(currentIdentity.getMemberships()).thenReturn(Arrays.asList(new MembershipEntry("/platform/users", "member")));
+    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenReturn(Arrays.asList(spaceProject, keptProject));
+    ArgumentCaptor<ProjectQuery> query = ArgumentCaptor.forClass(ProjectQuery.class);
+    when(projectService.findProjects(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
+    when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(0);
+
+    tool.listProjects(null, null, null, null);
+
+    ProjectQuery listQuery = query.getAllValues().get(query.getAllValues().size() - 1);
+    assertTrue(valuesOf(listQuery.getCondition(), Conditions.MANAGER).contains("member:/platform/users"));
+    assertFalse("the user's id is not a membership", valuesOf(listQuery.getCondition(), Conditions.MANAGER).contains(USER));
+    assertFalse(valuesOf(listQuery.getCondition(), Conditions.PARTICIPATOR).contains(USER));
+    assertEquals(Collections.singletonList(PROJECT_ID + 1), valuesOf(listQuery.getCondition(), Conditions.ID));
+    verify(projectService).countProjects(listQuery);
+  }
+
+  /**
+   * A project the user can't view, such as a space project naming the user by
+   * id after the user left the space, is left out of the list, in a plain run
+   * as in a run limited to the space, where the count is the number kept; in
+   * the plain run, by no name or by every word of a name, the page read both
+   * projects, so no page remains after it.
+   * Mutants: the view filter of the list items or of the space scan removed;
+   * the next offset counted from the projects kept, by no name or by every
+   * word of a name.
+   */
+  @Test
+  public void listProjectsLeavesOutAProjectTheUserCannotView() throws Exception { // NOSONAR
+    givenSpaceTheUserIsMemberOf();
+    ProjectDto visible = listedProject(1L, 10L);
+    ProjectDto hidden = listedProject(2L, 10L);
+    when(hidden.canView(currentIdentity)).thenReturn(false);
+    when(projectService.findProjects(withWords(null), eq(0), eq(10))).thenReturn(List.of(visible, hidden));
+    when(projectService.findProjects(withWords(null), eq(0), eq(TaskMcpTool.SPACE_SCAN_CHUNK))).thenReturn(List.of(visible, hidden));
+    when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(2);
+
+    currentSpaceScoped = false;
+    ProjectCollectionModel plain = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null));
+    assertEquals(List.of(1L), plain.getProjects().stream().map(ProjectListItemModel::getId).toList());
+    assertFalse(plain.isHasMore());
+    assertNull(plain.getNextOffset());
+
+    when(projectService.findProjects(withWords(AggregateCondition.AND, "%big%", "%board%"), eq(0), eq(10))).thenReturn(List.of(visible,
+                                                                                                                         hidden));
+    ProjectCollectionModel byEveryWord = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, "Big Board"));
+    assertEquals(List.of(1L), byEveryWord.getProjects().stream().map(ProjectListItemModel::getId).toList());
+    assertFalse(byEveryWord.isHasMore());
+    assertNull(byEveryWord.getNextOffset());
+
+    currentSpaceScoped = true;
+    ProjectCollectionModel limited = runWithDateFormatMockResult(() -> tool.listProjects(10L, null, null, null));
+    assertEquals(List.of(1L), limited.getProjects().stream().map(ProjectListItemModel::getId).toList());
+    assertEquals(1L, limited.getCount());
+  }
+
+  /**
+   * The projects naming the user by id are read once per listing, however
+   * many queries it builds: the projects holding every word of the name,
+   * then those holding any one of them, listed and counted. Mutant: the
+   * lookup made for each query.
+   */
+  @Test
+  public void listProjectsReadsTheProjectsNamingTheUserOncePerListing() throws Exception { // NOSONAR
+    when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(0);
+
+    runWithDateFormatMockResult(() -> tool.listProjects(null, null, null, "Big Board"));
+
+    verify(projectService, times(2)).countProjects(any(ProjectQuery.class));
+    verify(projectService).findProjects(withWords(AggregateCondition.OR, "%big%", "%board%"), eq(0), eq(10));
+    verify(projectService, times(1)).findProjects(any(ProjectQuery.class), eq(0), eq(-1));
   }
 
   @Test
@@ -3673,4 +3865,24 @@ public class TaskMcpToolTest {
 
   }
 
+
+  /**
+   * The values of the conditions on a field, anywhere in a condition tree.
+   */
+  private static List<Object> valuesOf(Condition condition, String field) {
+    List<Object> values = new ArrayList<>();
+    if (condition instanceof AggregateCondition aggregate) {
+      for (Condition child : aggregate.getConditions()) {
+        values.addAll(valuesOf(child, field));
+      }
+    } else if (condition instanceof SingleCondition<?> single && field.equals(single.getField())) {
+      Object value = single.getValue();
+      if (value instanceof java.util.Collection<?> collection) {
+        values.addAll(collection);
+      } else {
+        values.add(value);
+      }
+    }
+    return values;
+  }
 }
