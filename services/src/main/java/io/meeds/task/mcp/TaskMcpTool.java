@@ -279,10 +279,11 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * Lists the task projects of the current user or, given a space, those of
-   * that space the current user holds a role of the space group for. For a
-   * user who isn't a member of the space, and for a space id that names no
-   * space (missing or deleted), the list is empty.
+   * Lists the task projects of the current user or, given a space, those
+   * shared with the roles of that space group among the ones the current
+   * user's id or memberships reach. For a user who isn't a member of the
+   * space (a {@code *} membership of its group counts as one), and for a
+   * space id that names no space (missing or deleted), the list is empty.
    * <p>
    * In a run limited to a space (a space scope on the call), the list is
    * narrowed to the projects the space scope accepts for that space, those
@@ -317,16 +318,15 @@ public class TaskMcpTool implements McpToolPlugin {
                                              String name) {
     boolean spaceGiven = spaceId != null && spaceId > 0;
     Space space = spaceGiven ? spaceService.getSpaceById(spaceId) : null;
-    List<String> memberships = getMemberships(space);
     int usedOffset = getOffset(offset);
     int usedLimit = getLimit(limit);
     String keyword = StringUtils.isBlank(name) ? null : name.trim();
-    if (memberships.isEmpty() || spaceGiven && space == null) {
+    if (spaceGiven && (space == null || !isSpaceMember(space))) {
       return toProjectCollection(Collections.emptyList(), usedOffset, usedLimit, 0);
     } else if (space != null && isSpaceScoped()) {
-      return listSpaceProjects(space, memberships, keyword, usedOffset, usedLimit);
+      return listSpaceProjects(space, keyword, usedOffset, usedLimit);
     }
-    ProjectQuery allWords = getAllWordsQuery(memberships, keyword);
+    ProjectQuery allWords = getAllWordsQuery(space, keyword);
     if (allWords != null) {
       int allWordsCount = projectService.countProjects(allWords);
       if (allWordsCount > 0) {
@@ -336,27 +336,25 @@ public class TaskMcpTool implements McpToolPlugin {
         return toProjectCollection(Collections.emptyList(), usedOffset, usedLimit, 0);
       }
     }
-    List<ProjectListItemModel> projects = getProjectListItems(memberships, keyword, usedOffset, usedLimit);
-    long count = projectService.countProjects(getAnyWordQuery(memberships, keyword));
+    List<ProjectListItemModel> projects = getProjectListItems(space, keyword, usedOffset, usedLimit);
+    long count = projectService.countProjects(getAnyWordQuery(space, keyword));
     return toProjectCollection(projects, usedOffset, usedLimit, count);
   }
 
   /**
-   * Builds the query of the projects the memberships reach whose name holds
-   * any one word of the keyword, the most recently modified first: the
-   * selection {@link ProjectService#findProjects(List, String, OrderBy, int, int)}
-   * lists with that order, so that its count, distinct like the list, counts
-   * each project once whatever the number of its managers and participants.
+   * Builds the query of the projects {@link #projectsQuery(Space)} selects
+   * whose name holds any one word of the keyword, the most recently modified
+   * first. The list and its count read the same query, so that the count
+   * counts each project once whatever the number of its managers and
+   * participants.
    *
-   * @param memberships the memberships whose projects are counted
+   * @param space an existing space, or null for the current user's projects
    * @param keyword words of the name of the projects, null for any
    * @return the query
    */
-  private ProjectQuery getAnyWordQuery(List<String> memberships, String keyword) {
-    ProjectQuery query = new ProjectQuery();
-    query.setMembership(memberships);
+  private ProjectQuery getAnyWordQuery(Space space, String keyword) {
+    ProjectQuery query = projectsQuery(space);
     query.setKeyword(keyword);
-    query.setOrderBy(List.of(new OrderBy.DESC("lastModifiedDate")));
     return query;
   }
 
@@ -371,21 +369,61 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * Builds the query of the projects the memberships reach whose name holds
-   * every word of the keyword, the most recently modified first: the same
-   * memberships and order as the list by any word of the keyword.
+   * Builds the query of the projects {@link #projectsQuery(Space)} selects
+   * whose name holds every word of the keyword, the most recently modified
+   * first: the same projects and order as the list by any word of the
+   * keyword.
    *
-   * @param memberships the memberships whose projects are listed
+   * @param space an existing space, or null for the current user's projects
    * @param keyword words of the name of the projects, null for any
    * @return the query, or null when there is no keyword
    */
-  private ProjectQuery getAllWordsQuery(List<String> memberships, String keyword) {
+  private ProjectQuery getAllWordsQuery(Space space, String keyword) {
     if (keyword == null) {
       return null;
     }
-    ProjectQuery query = new ProjectQuery();
-    query.setMembership(memberships);
+    ProjectQuery query = projectsQuery(space);
     query.setNameWords(keyword);
+    return query;
+  }
+
+  /**
+   * @param space an existing space
+   * @return true when the current user holds a role of the space group, a
+   *         {@code *} (any-type) membership of it included: a space lists
+   *         none of its projects for a non-member, not even those naming the
+   *         user
+   */
+  private boolean isSpaceMember(Space space) {
+    List<String> spaceMemberships = UserUtil.getSpaceMemberships(space.getGroupId());
+    return UserUtil.getMembershipsInSpace(getCurrentUserAclIdentity(), space.getGroupId())
+                   .stream()
+                   .anyMatch(spaceMemberships::contains);
+  }
+
+  /**
+   * Builds the query of the projects listed, the most recently modified
+   * first: those the current user's id or memberships reach, or, for a space
+   * the user is a member of, those shared with the space's memberships among
+   * which the ones the current user's id or memberships reach, a {@code *}
+   * (any-type) membership of the space included. Each condition on the
+   * managers or participants of a project multiplies no rows, so the list
+   * and its count see each project once.
+   *
+   * @param space an existing space the current user is a member of, or null
+   *          for the current user's projects
+   * @return the query
+   */
+  private ProjectQuery projectsQuery(Space space) {
+    ProjectQuery query = new ProjectQuery();
+    Identity identity = getCurrentUserAclIdentity();
+    if (space == null) {
+      query.setMembership(UserUtil.getMemberships(identity));
+    } else {
+      // the space's projects, among which the user's visible ones
+      query.setMembership(UserUtil.getSpaceMemberships(space.getGroupId()));
+      query.setMembership(UserUtil.getMembershipsInSpace(identity, space.getGroupId()));
+    }
     query.setOrderBy(List.of(new OrderBy.DESC("lastModifiedDate")));
     return query;
   }
@@ -521,20 +559,18 @@ public class TaskMcpTool implements McpToolPlugin {
    * by {@link #scanSpaceProjects}.
    *
    * @param space an existing space
-   * @param memberships the roles of the space group the current user holds
    * @param keyword words of the name of the projects, null for any
    * @param offset the first project returned, not negative
    * @param limit the most projects returned, positive
-   * @return the projects of that space among those the memberships reach,
-   *         with the count described on
+   * @return the projects of that space among those
+   *         {@link #projectsQuery(Space)} selects, with the count described on
    *         {@link #listProjects(Long, Integer, Integer, String)}
    */
   private ProjectCollectionModel listSpaceProjects(Space space,
-                                                   List<String> memberships,
                                                    String keyword,
                                                    int offset,
                                                    int limit) {
-    ProjectQuery allWords = getAllWordsQuery(memberships, keyword);
+    ProjectQuery allWords = getAllWordsQuery(space, keyword);
     if (allWords != null) {
       List<ProjectDto> ofSpace = Collections.emptyList();
       if (projectService.countProjects(allWords) > 0) {
@@ -544,12 +580,9 @@ public class TaskMcpTool implements McpToolPlugin {
         return toSpaceProjectCollection(ofSpace, offset, limit);
       }
     }
+    ProjectQuery anyWord = getAnyWordQuery(space, keyword);
     List<ProjectDto> ofSpace = scanSpaceProjects(space,
-                                                 (from, size) -> projectService.findProjects(memberships,
-                                                                                             keyword,
-                                                                                             new OrderBy.DESC("lastModifiedDate"),
-                                                                                             from,
-                                                                                             size),
+                                                 (from, size) -> projectService.findProjects(anyWord, from, size),
                                                  offset + limit + 1);
     return toSpaceProjectCollection(ofSpace, offset, limit);
   }
@@ -1637,19 +1670,15 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * @param memberships the memberships whose projects are listed
+   * @param space an existing space, or null for the current user's projects
    * @param keyword words of the name of the projects, null for any
    * @param offset the first project returned
    * @param limit the most projects returned
    * @return the projects of the page, the most recently modified first, as
    *         list items
    */
-  private List<ProjectListItemModel> getProjectListItems(List<String> memberships, String keyword, int offset, int limit) {
-    List<ProjectDto> projects = projectService.findProjects(memberships,
-                                                            keyword,
-                                                            new OrderBy.DESC("lastModifiedDate"),
-                                                            offset,
-                                                            limit);
+  private List<ProjectListItemModel> getProjectListItems(Space space, String keyword, int offset, int limit) {
+    List<ProjectDto> projects = projectService.findProjects(getAnyWordQuery(space, keyword), offset, limit);
     return toProjectListItems(projects);
   }
 
@@ -2413,24 +2442,6 @@ public class TaskMcpTool implements McpToolPlugin {
                                 url,
                                 formatDate(comment.getCreatedTime()),
                                 getUserModel(comment.getAuthor()));
-  }
-
-  /**
-   * @param space an existing space, or null
-   * @return the memberships whose projects are listed: those of the current
-   *         user, or, for a space, those of its group the current user holds
-   *         (none when the user isn't a member, which never means "every
-   *         project" to the query)
-   */
-  private List<String> getMemberships(Space space) {
-    List<String> userMemberships = UserUtil.getMemberships(getCurrentUserAclIdentity());
-    if (space == null) {
-      return userMemberships;
-    }
-    return UserUtil.getSpaceMemberships(space.getGroupId())
-                   .stream()
-                   .filter(userMemberships::contains)
-                   .toList();
   }
 
   private UserModel getUserModel(String username) {
