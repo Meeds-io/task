@@ -95,6 +95,7 @@ import org.exoplatform.task.service.ProjectService;
 import org.exoplatform.task.service.StatusService;
 import org.exoplatform.task.service.TaskService;
 import org.exoplatform.task.util.ProjectUtil;
+import org.exoplatform.task.util.TaskUtil;
 import org.exoplatform.task.util.UserUtil;
 
 import io.meeds.mcp.server.plugin.McpToolPlugin;
@@ -111,6 +112,7 @@ import io.meeds.task.mcp.model.ProjectCollectionModel;
 import io.meeds.task.mcp.model.ProjectLabel;
 import io.meeds.task.mcp.model.ProjectListItemModel;
 import io.meeds.task.mcp.model.ProjectModel;
+import io.meeds.task.mcp.model.ProjectScope;
 import io.meeds.task.mcp.model.ProjectStatisticsModel;
 import io.meeds.task.mcp.model.ProjectStatus;
 import io.meeds.task.mcp.model.TaskAssigneeModel;
@@ -323,37 +325,40 @@ public class TaskMcpTool implements McpToolPlugin {
     String keyword = StringUtils.isBlank(name) ? null : name.trim();
     if (spaceGiven && (space == null || !isSpaceMember(space))) {
       return toProjectCollection(Collections.emptyList(), usedOffset, usedLimit, 0);
-    } else if (space != null && isSpaceScoped()) {
-      return listSpaceProjects(space, keyword, usedOffset, usedLimit);
     }
-    ProjectQuery allWords = getAllWordsQuery(space, keyword);
+    ProjectScope scope = getProjectScope(space);
+    if (space != null && isSpaceScoped()) {
+      return listSpaceProjects(space, scope, keyword, usedOffset, usedLimit);
+    }
+    ProjectQuery allWords = getAllWordsQuery(scope, keyword);
     if (allWords != null) {
       int allWordsCount = projectService.countProjects(allWords);
       if (allWordsCount > 0) {
-        List<ProjectListItemModel> projects = toProjectListItems(projectService.findProjects(allWords, usedOffset, usedLimit));
-        return toProjectCollection(projects, usedOffset, usedLimit, allWordsCount);
+        List<ProjectDto> page = projectService.findProjects(allWords, usedOffset, usedLimit);
+        return toProjectCollection(toProjectListItems(page), sizeOf(page), usedOffset, usedLimit, allWordsCount);
       } else if (!hasSeveralWords(keyword)) {
         return toProjectCollection(Collections.emptyList(), usedOffset, usedLimit, 0);
       }
     }
-    List<ProjectListItemModel> projects = getProjectListItems(space, keyword, usedOffset, usedLimit);
-    long count = projectService.countProjects(getAnyWordQuery(space, keyword));
-    return toProjectCollection(projects, usedOffset, usedLimit, count);
+    // one query for the list and its total, which counts each project once
+    ProjectQuery anyWord = getAnyWordQuery(scope, keyword);
+    List<ProjectDto> page = projectService.findProjects(anyWord, usedOffset, usedLimit);
+    long count = projectService.countProjects(anyWord);
+    return toProjectCollection(toProjectListItems(page), sizeOf(page), usedOffset, usedLimit, count);
   }
 
   /**
-   * Builds the query of the projects {@link #projectsQuery(Space)} selects
-   * whose name holds any one word of the keyword, the most recently modified
-   * first. The list and its count read the same query, so that the count
-   * counts each project once whatever the number of its managers and
-   * participants.
+   * Builds the query of the projects the scope selects whose name holds any
+   * one word of the keyword, the most recently modified first. The list and
+   * its count read the same query, so that the count counts each project
+   * once whatever the number of its managers and participants.
    *
-   * @param space an existing space, or null for the current user's projects
+   * @param scope the projects the listing selects
    * @param keyword words of the name of the projects, null for any
    * @return the query
    */
-  private ProjectQuery getAnyWordQuery(Space space, String keyword) {
-    ProjectQuery query = projectsQuery(space);
+  private ProjectQuery getAnyWordQuery(ProjectScope scope, String keyword) {
+    ProjectQuery query = scope.newQuery();
     query.setKeyword(keyword);
     return query;
   }
@@ -369,20 +374,19 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * Builds the query of the projects {@link #projectsQuery(Space)} selects
-   * whose name holds every word of the keyword, the most recently modified
-   * first: the same projects and order as the list by any word of the
-   * keyword.
+   * Builds the query of the projects the scope selects whose name holds
+   * every word of the keyword, the most recently modified first: the same
+   * projects and order as the list by any word of the keyword.
    *
-   * @param space an existing space, or null for the current user's projects
+   * @param scope the projects the listing selects
    * @param keyword words of the name of the projects, null for any
    * @return the query, or null when there is no keyword
    */
-  private ProjectQuery getAllWordsQuery(Space space, String keyword) {
+  private ProjectQuery getAllWordsQuery(ProjectScope scope, String keyword) {
     if (keyword == null) {
       return null;
     }
-    ProjectQuery query = projectsQuery(space);
+    ProjectQuery query = scope.newQuery();
     query.setNameWords(keyword);
     return query;
   }
@@ -402,30 +406,30 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * Builds the query of the projects listed, the most recently modified
-   * first: those the current user's id or memberships reach, or, for a space
-   * the user is a member of, those shared with the space's memberships among
-   * which the ones the current user's id or memberships reach, a {@code *}
-   * (any-type) membership of the space included. Each condition on the
-   * managers or participants of a project multiplies no rows, so the list
-   * and its count see each project once.
+   * Reads, once per listing, the projects it selects: those the current
+   * user's memberships reach, or, for a space the user is a member of, those
+   * shared with the space's memberships among which the ones the current
+   * user's memberships reach, a {@code *} (any-type) membership of the space
+   * included. A project naming the user by id is selected by its id, and
+   * only while it grants the user a right
+   * ({@link ProjectUtil#getProjectIdsNamingUser(ProjectService, Identity)}),
+   * which reads those projects once for every query the listing builds.
    *
    * @param space an existing space the current user is a member of, or null
    *          for the current user's projects
-   * @return the query
+   * @return the scope of the listing
    */
-  private ProjectQuery projectsQuery(Space space) {
-    ProjectQuery query = new ProjectQuery();
+  private ProjectScope getProjectScope(Space space) {
     Identity identity = getCurrentUserAclIdentity();
+    // a project naming the user by id is selected only while it grants a right
+    List<Long> projectIdsNamingUser = ProjectUtil.getProjectIdsNamingUser(projectService, identity);
     if (space == null) {
-      query.setMembership(UserUtil.getMemberships(identity));
-    } else {
-      // the space's projects, among which the user's visible ones
-      query.setMembership(UserUtil.getSpaceMemberships(space.getGroupId()));
-      query.setMembership(UserUtil.getMembershipsInSpace(identity, space.getGroupId()));
+      return new ProjectScope(null, UserUtil.getMembershipsWithoutUserId(identity), projectIdsNamingUser);
     }
-    query.setOrderBy(List.of(new OrderBy.DESC("lastModifiedDate")));
-    return query;
+    // the space's projects, among which the user's visible ones
+    List<String> userMemberships = UserUtil.getMembershipsInSpace(identity, space.getGroupId());
+    userMemberships.removeIf(identity.getUserId()::equals);
+    return new ProjectScope(UserUtil.getSpaceMemberships(space.getGroupId()), userMemberships, projectIdsNamingUser);
   }
 
   /**
@@ -458,7 +462,26 @@ public class TaskMcpTool implements McpToolPlugin {
                                                      int offset,
                                                      int limit,
                                                      long count) {
-    Integer nextOffset = getNextOffset(projects.size(), offset, count);
+    return toProjectCollection(projects, projects.size(), offset, limit, count);
+  }
+
+  /**
+   * @param projects the projects of a page the current user can view
+   * @param read the number of projects the query returned for the page,
+   *          before those the user can't view were left out: the next page
+   *          starts after them, so that none is listed twice or skipped
+   * @param offset the offset of the page
+   * @param limit the limit of the page
+   * @param count the count of the projects the listing selects
+   * @return the page, saying whether more remain after it and from which
+   *         offset
+   */
+  private ProjectCollectionModel toProjectCollection(List<ProjectListItemModel> projects,
+                                                     int read,
+                                                     int offset,
+                                                     int limit,
+                                                     long count) {
+    Integer nextOffset = getNextOffset(read, offset, count);
     return new ProjectCollectionModel(projects, offset, limit, count, nextOffset != null, nextOffset);
   }
 
@@ -471,8 +494,31 @@ public class TaskMcpTool implements McpToolPlugin {
    *         offset
    */
   private TaskCollectionModel toTaskCollection(List<?> tasks, int offset, int limit, long count) {
-    Integer nextOffset = getNextOffset(tasks.size(), offset, count);
+    return toTaskCollection(tasks, tasks.size(), offset, limit, count);
+  }
+
+  /**
+   * @param tasks the tasks of a page the current user can view
+   * @param read the number of tasks the query returned for the page, before
+   *          those the user can't view were left out: the next page starts
+   *          after them, so that none is listed twice or skipped
+   * @param offset the offset of the page
+   * @param limit the limit of the page
+   * @param count the count of the tasks the listing selects
+   * @return the page, saying whether more remain after it and from which
+   *         offset
+   */
+  private TaskCollectionModel toTaskCollection(List<?> tasks, int read, int offset, int limit, long count) {
+    Integer nextOffset = getNextOffset(read, offset, count);
     return new TaskCollectionModel(tasks, offset, limit, count, nextOffset != null, nextOffset);
+  }
+
+  /**
+   * @param items the items a query returned, possibly null
+   * @return their number
+   */
+  private static int sizeOf(List<?> items) {
+    return items == null ? 0 : items.size();
   }
 
   /**
@@ -559,18 +605,20 @@ public class TaskMcpTool implements McpToolPlugin {
    * by {@link #scanSpaceProjects}.
    *
    * @param space an existing space
+   * @param scope the projects the listing selects
    * @param keyword words of the name of the projects, null for any
    * @param offset the first project returned, not negative
    * @param limit the most projects returned, positive
-   * @return the projects of that space among those
-   *         {@link #projectsQuery(Space)} selects, with the count described on
+   * @return the projects of that space among those the scope selects, with
+   *         the count described on
    *         {@link #listProjects(Long, Integer, Integer, String)}
    */
   private ProjectCollectionModel listSpaceProjects(Space space,
+                                                   ProjectScope scope,
                                                    String keyword,
                                                    int offset,
                                                    int limit) {
-    ProjectQuery allWords = getAllWordsQuery(space, keyword);
+    ProjectQuery allWords = getAllWordsQuery(scope, keyword);
     if (allWords != null) {
       List<ProjectDto> ofSpace = Collections.emptyList();
       if (projectService.countProjects(allWords) > 0) {
@@ -580,7 +628,7 @@ public class TaskMcpTool implements McpToolPlugin {
         return toSpaceProjectCollection(ofSpace, offset, limit);
       }
     }
-    ProjectQuery anyWord = getAnyWordQuery(space, keyword);
+    ProjectQuery anyWord = getAnyWordQuery(scope, keyword);
     List<ProjectDto> ofSpace = scanSpaceProjects(space,
                                                  (from, size) -> projectService.findProjects(anyWord, from, size),
                                                  offset + limit + 1);
@@ -589,9 +637,10 @@ public class TaskMcpTool implements McpToolPlugin {
 
   /**
    * Scans a selection of projects in chunks of {@value #SPACE_SCAN_CHUNK},
-   * in its order, and keeps those of the space. The scan stops once the
-   * wanted number of projects is kept, so that one more kept project than the
-   * offset and the page tells exactly that more remain.
+   * in its order, and keeps those of the space the current user can view.
+   * The scan stops once the wanted number of projects is kept, so that one
+   * more kept project than the offset and the page tells exactly that more
+   * remain.
    *
    * @param space an existing space
    * @param reader reads the projects of the selection from an offset, at
@@ -604,6 +653,7 @@ public class TaskMcpTool implements McpToolPlugin {
                                              BiFunction<Integer, Integer, List<ProjectDto>> reader,
                                              int wanted) {
     List<ProjectDto> ofSpace = new ArrayList<>();
+    Identity identity = getCurrentUserAclIdentity();
     int from = 0;
     boolean finished = false;
     while (!finished && ofSpace.size() < wanted) {
@@ -612,7 +662,7 @@ public class TaskMcpTool implements McpToolPlugin {
       finished = read < SPACE_SCAN_CHUNK;
       from += read;
       for (int i = 0; i < read && ofSpace.size() < wanted; i++) {
-        if (isProjectOfSpace(chunk.get(i), space)) {
+        if (chunk.get(i).canView(identity) && isProjectOfSpace(chunk.get(i), space)) {
           ofSpace.add(chunk.get(i));
         }
       }
@@ -776,6 +826,11 @@ public class TaskMcpTool implements McpToolPlugin {
     int usedLimit = getLimit(limit);
     List<TaskDto> tasks = Boolean.TRUE.equals(overdueOnly) ? findOverdueTasks(taskQuery, usedOffset, usedLimit) :
                                                            taskService.findLastUpdatedTasks(taskQuery, usedOffset, usedLimit);
+    int read = sizeOf(tasks);
+    if (projectId == null || projectId <= 0) {
+      // a defence only: the query selects what the user can see
+      tasks = filterViewableTasks(tasks);
+    }
     Date since = changedSinceDate == null ? completedSinceDate : changedSinceDate;
     List<?> taskModels;
     if (!Boolean.TRUE.equals(includeChangeLog)) {
@@ -785,7 +840,7 @@ public class TaskMcpTool implements McpToolPlugin {
     } else {
       taskModels = tasks.stream().map(t -> toTaskWithChangeLogModel(t, null, zone, today)).toList();
     }
-    return toTaskCollection(taskModels, usedOffset, usedLimit, countTasks(taskQuery));
+    return toTaskCollection(taskModels, read, usedOffset, usedLimit, countTasks(taskQuery));
   }
 
   /**
@@ -1670,27 +1725,29 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * @param space an existing space, or null for the current user's projects
-   * @param keyword words of the name of the projects, null for any
-   * @param offset the first project returned
-   * @param limit the most projects returned
-   * @return the projects of the page, the most recently modified first, as
-   *         list items
+   * Keeps the tasks the current user can view ({@link TaskUtil#hasViewPermission(TaskService, TaskDto, Identity)}):
+   * a defence, the query already selects only those.
+   *
+   * @param tasks the tasks of a page
+   * @return those the current user can see, in the same order
    */
-  private List<ProjectListItemModel> getProjectListItems(Space space, String keyword, int offset, int limit) {
-    List<ProjectDto> projects = projectService.findProjects(getAnyWordQuery(space, keyword), offset, limit);
-    return toProjectListItems(projects);
+  private List<TaskDto> filterViewableTasks(List<TaskDto> tasks) {
+    Identity identity = getCurrentUserAclIdentity();
+    return tasks.stream().filter(t -> TaskUtil.hasViewPermission(taskService, t, identity)).toList();
   }
 
   /**
    * @param projects projects, possibly null
-   * @return their list items, in the same order
+   * @return the list items of those the current user can view, in the same
+   *         order
    */
   private List<ProjectListItemModel> toProjectListItems(List<ProjectDto> projects) {
     if (CollectionUtils.isEmpty(projects)) {
       return Collections.emptyList();
     } else {
+      Identity identity = getCurrentUserAclIdentity();
       return projects.stream()
+                     .filter(p -> p.canView(identity))
                      .map(this::toProjectListItem)
                      .toList();
     }
@@ -1740,7 +1797,7 @@ public class TaskMcpTool implements McpToolPlugin {
       }
       taskQuery.setProjectIds(Collections.singletonList(projectId));
     } else {
-      taskQuery.setAccessible(aclIdentity);
+      taskQuery.setAccessible(aclIdentity, ProjectUtil.getProjectIdsNamingUser(projectService, aclIdentity));
     }
     if (overdueOnly) {
       setOverdueOnly(taskQuery, zone);
