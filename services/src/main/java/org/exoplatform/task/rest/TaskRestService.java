@@ -76,6 +76,7 @@ import org.exoplatform.task.dto.ProjectDto;
 import org.exoplatform.task.dto.StatusDto;
 import org.exoplatform.task.dto.TaskDto;
 import org.exoplatform.task.dto.TasksList;
+import org.exoplatform.task.exception.EntityNotFoundException;
 import org.exoplatform.task.model.GroupKey;
 import org.exoplatform.task.model.User;
 import org.exoplatform.task.rest.model.CommentEntity;
@@ -113,6 +114,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @Tag(name = "/tasks", description = "Managing tasks")
 @RolesAllowed("users")
 public class TaskRestService implements ResourceContainer {
+
+  /** The body of the filter endpoint's 500: the cause goes to the log, never to the caller. */
+  static final String      FILTER_ERROR_MESSAGE = "task.filter.error";
 
   private static final int DEFAULT_LIMIT = 20;
 
@@ -345,6 +349,15 @@ public class TaskRestService implements ResourceContainer {
   }
 
 
+  /**
+   * Lists the tasks matching a filter, grouped when {@code groupBy} names a
+   * grouping. A project or label that does not exist answers as one the
+   * caller may not view: 200 with an empty list.
+   *
+   * @return a {@code PaginatedTaskList}, a {@code FiltreTaskList} when
+   *         grouped, 400 for refused extension filters, 404 for an unknown or
+   *         hidden status, 500 with a fixed message code otherwise
+   */
   @GET
   @RolesAllowed("users")
   @Path("filter")
@@ -423,8 +436,8 @@ public class TaskRestService implements ResourceContainer {
       boolean noProjPermission = false;
       boolean advanceSearch = true;
       if (projectId > 0) {
-        project = projectService.getProject(projectId);
-        if (!project.canView(currIdentity)) {
+        project = findProject(projectId);
+        if (project == null || !project.canView(currIdentity)) {
           if (advanceSearch) {
             noProjPermission = true;
           } else {
@@ -435,7 +448,7 @@ public class TaskRestService implements ResourceContainer {
       boolean noLblPermission = false;
       if (labelId != null && labelId > 0) {
         LabelDto label = labelService.getLabel(labelId);
-        if (!label.getUsername().equals(currIdentity.getUserId())) {
+        if (label == null || !currIdentity.getUserId().equals(label.getUsername())) {
           if (advanceSearch) {
             noLblPermission = true;
           } else {
@@ -519,7 +532,23 @@ public class TaskRestService implements ResourceContainer {
                      .build();
     } catch (Exception e) {
       LOG.error("Can't filter Tasks", e);
-      return Response.serverError().entity(e.getMessage()).build();
+      return Response.serverError().entity(FILTER_ERROR_MESSAGE).build();
+    }
+  }
+
+  /**
+   * Reads a project for the filter endpoint, which answers a missing project
+   * as one the viewer may not view.
+   *
+   * @param projectId the project id, positive
+   * @return the project, or {@code null} when it does not exist
+   */
+  private ProjectDto findProject(long projectId) {
+    try {
+      return projectService.getProject(projectId);
+    } catch (EntityNotFoundException e) {
+      LOG.debug("Project {} not found while filtering tasks", projectId);
+      return null;
     }
   }
 
