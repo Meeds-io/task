@@ -53,6 +53,7 @@
                   <tasks-group-project-drawer
                     ref="filterGroupTasksDrawer"
                     v-model="groupBy"
+                    :project-id="project"
                     :task-view-tab-name="taskViewTabName"
                     @scale-changed="changeScale" />
                   <tasks-sort-by-project-drawer
@@ -355,6 +356,10 @@ export default {
       this.restoreExtensionFilters();
 
       this.$root.$emit('reset-filter-task-sort', this.orderBy);
+      // Each opening of a board's drawer reads the groupings other add-ons offer there
+      if (this.project && this.$refs.filterGroupTasksDrawer && this.$refs.filterGroupTasksDrawer.loadOptions) {
+        this.$refs.filterGroupTasksDrawer.loadOptions();
+      }
       this.$refs.filterTasksDrawer.open();
     },
     cancel() {
