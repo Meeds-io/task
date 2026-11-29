@@ -144,7 +144,7 @@ public class TaskStatusMovePrecheck implements McpToolCallPrecheck {
    * @throws IllegalArgumentException when the argument is not an integer:
    *           the input schema types it {@code integer}, so a fractional
    *           number such as 2.5 is refused here on purpose, even where the
-   *           tool's argument binding would round it
+   *           tool's argument binding would truncate it (2.5 to 2)
    */
   private static Long id(Object value, String name) {
     if (value == null) {
