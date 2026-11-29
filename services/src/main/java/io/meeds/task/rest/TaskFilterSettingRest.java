@@ -52,11 +52,24 @@ public class TaskFilterSettingRest {
 
   private final TaskFilterSettingService taskFilterSettingService;
 
+  /**
+   * @param taskFilterSettingService the service the endpoints delegate to
+   */
   @Autowired
   public TaskFilterSettingRest(TaskFilterSettingService taskFilterSettingService) {
     this.taskFilterSettingService = taskFilterSettingService;
   }
 
+  /**
+   * Answers the caller's stored group and sort terms, or the refusal's
+   * message code: 404 for a project missing or hidden, 400 for an input
+   * outside its set.
+   *
+   * @param request the request, for the caller
+   * @param projectId the project, {@code 0} for the caller's own tasks
+   * @param tabView the tab view
+   * @return the terms, sent private and no-store
+   */
   @Secured("users")
   @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
   @Operation(method = "GET",
@@ -65,8 +78,7 @@ public class TaskFilterSettingRest {
   @ApiResponses(value = {
       @ApiResponse(responseCode = "200", description = "Request fulfilled"),
       @ApiResponse(responseCode = "400", description = "Invalid query input"),
-      @ApiResponse(responseCode = "403", description = "Unauthorized operation"),
-      @ApiResponse(responseCode = "404", description = "Project not found") })
+      @ApiResponse(responseCode = "404", description = "Project not found, or not viewable by the caller") })
   public ResponseEntity<Object> getSetting(HttpServletRequest request,
                                            @Parameter(description = "Project id, 0 for the tasks of the authenticated user")
                                            @RequestParam(name = "projectId", defaultValue = "0")
@@ -78,13 +90,20 @@ public class TaskFilterSettingRest {
       return answer(taskFilterSettingService.getSetting(projectId, tabView, request.getRemoteUser()));
     } catch (ObjectNotFoundException e) {
       return refusal(HttpStatus.NOT_FOUND, e.getMessage());
-    } catch (IllegalAccessException e) {
-      return refusal(HttpStatus.FORBIDDEN, e.getMessage());
     } catch (IllegalArgumentException e) {
       return refusal(HttpStatus.BAD_REQUEST, e.getMessage());
     }
   }
 
+  /**
+   * Saves the caller's group and sort terms, or answers the refusal's message
+   * code: 404 for a project missing or hidden, 400 for a value outside its
+   * set.
+   *
+   * @param request the request, for the caller
+   * @param setting the terms to save
+   * @return the saved terms, sent private and no-store
+   */
   @Secured("users")
   @PutMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   @Operation(method = "PUT",
@@ -93,8 +112,7 @@ public class TaskFilterSettingRest {
   @ApiResponses(value = {
       @ApiResponse(responseCode = "200", description = "Request fulfilled"),
       @ApiResponse(responseCode = "400", description = "Invalid query input"),
-      @ApiResponse(responseCode = "403", description = "Unauthorized operation"),
-      @ApiResponse(responseCode = "404", description = "Project not found") })
+      @ApiResponse(responseCode = "404", description = "Project not found, or not viewable by the caller") })
   public ResponseEntity<Object> saveSetting(HttpServletRequest request,
                                             @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Tasks filter to save", required = true)
                                             @RequestBody
@@ -103,17 +121,24 @@ public class TaskFilterSettingRest {
       return answer(taskFilterSettingService.saveSetting(setting, request.getRemoteUser()));
     } catch (ObjectNotFoundException e) {
       return refusal(HttpStatus.NOT_FOUND, e.getMessage());
-    } catch (IllegalAccessException e) {
-      return refusal(HttpStatus.FORBIDDEN, e.getMessage());
     } catch (IllegalArgumentException e) {
       return refusal(HttpStatus.BAD_REQUEST, e.getMessage());
     }
   }
 
+  /**
+   * @param setting the terms to answer
+   * @return a 200 sent private and no-store, since it depends on the caller
+   */
   private ResponseEntity<Object> answer(TaskFilterSetting setting) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).body(setting);
   }
 
+  /**
+   * @param status the refusal's status
+   * @param messageCode the message code the client shows through its label
+   * @return the refusal, sent private and no-store
+   */
   private ResponseEntity<Object> refusal(HttpStatus status, String messageCode) {
     return ResponseEntity.status(status)
                          .cacheControl(CacheControl.noStore().cachePrivate())
