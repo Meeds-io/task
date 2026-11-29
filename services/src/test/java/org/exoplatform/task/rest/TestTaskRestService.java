@@ -1546,6 +1546,78 @@ public class TestTaskRestService {
     assertEquals("task.extensionFilters.invalid", response.getEntity());
   }
 
+  /**
+   * A project that does not exist answers as one the viewer may not view: 200
+   * with the service's empty list, whatever the grouping, and no exception
+   * text. The extension filters are resolved for neither.
+   */
+  @Test
+  public void testFilterTasksAnswersAMissingProjectAsAHiddenOne() throws Exception {
+    TaskRestService taskRestService = newRestServiceWithExtensions();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    when(projectService.getProject(9L)).thenThrow(new org.exoplatform.task.exception.EntityNotFoundException(9L, ProjectDto.class));
+    ProjectDto hidden = new ProjectDto();
+    hidden.setId(8L);
+    when(projectService.getProject(8L)).thenReturn(hidden);
+    when(taskService.filterTasks(any(TaskListFilter.class))).thenReturn(new TasksList(new ArrayList<>(), 0));
+
+    for (String groupBy : Arrays.asList(null, "none", "status")) {
+      Response missing = taskRestService.filterTasks(null, 9, null, null, null, null, null, null, false, false, null, null, groupBy, null, null, null, null, 0, 0, false, false, "{\"forms.fields\":{}}");
+      Response hiddenAnswer = taskRestService.filterTasks(null, 8, null, null, null, null, null, null, false, false, null, null, groupBy, null, null, null, null, 0, 0, false, false, "{\"forms.fields\":{}}");
+
+      assertEquals(Response.Status.OK.getStatusCode(), missing.getStatus());
+      assertEquals(hiddenAnswer.getStatus(), missing.getStatus());
+      assertEquals(hiddenAnswer.getEntity().getClass(), missing.getEntity().getClass());
+    }
+    verifyNoInteractions(taskFilterExtensionService);
+    org.mockito.ArgumentCaptor<TaskListFilter> sent = org.mockito.ArgumentCaptor.forClass(TaskListFilter.class);
+    verify(taskService, times(6)).filterTasks(sent.capture());
+    assertTrue(sent.getAllValues().stream().allMatch(TaskListFilter::isNoProjPermission));
+  }
+
+  /**
+   * A label that does not exist answers as another user's label: 200 with the
+   * service's empty list, never the 500 a null label used to throw.
+   */
+  @Test
+  public void testFilterTasksAnswersAMissingLabelAsAnotherUsersOne() throws Exception {
+    TaskRestService taskRestService = newRestServiceWithExtensions();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    LabelDto othersLabel = new LabelDto();
+    othersLabel.setId(4L);
+    othersLabel.setUsername("mary");
+    when(labelService.getLabel(4L)).thenReturn(othersLabel);
+    when(labelService.getLabel(5L)).thenReturn(null);
+    when(taskService.filterTasks(any(TaskListFilter.class))).thenReturn(new TasksList(new ArrayList<>(), 0));
+
+    Response missing = taskRestService.filterTasks(null, -2, null, null, null, null, null, null, false, false, null, null, null, null, null, 5L, null, 0, 0, false, false, null);
+    Response others = taskRestService.filterTasks(null, -2, null, null, null, null, null, null, false, false, null, null, null, null, null, 4L, null, 0, 0, false, false, null);
+
+    assertEquals(Response.Status.OK.getStatusCode(), missing.getStatus());
+    assertEquals(others.getStatus(), missing.getStatus());
+    org.mockito.ArgumentCaptor<TaskListFilter> sent = org.mockito.ArgumentCaptor.forClass(TaskListFilter.class);
+    verify(taskService, times(2)).filterTasks(sent.capture());
+    assertTrue(sent.getAllValues().get(0).isNoLblPermission());
+    assertTrue(sent.getAllValues().get(1).isNoLblPermission());
+  }
+
+  /**
+   * An unexpected failure answers 500 with a fixed message code: the
+   * exception's text, which may name internal paths or users, stays in the
+   * log.
+   */
+  @Test
+  public void testFilterTasksKeepsTheExceptionTextOutOfItsBody() throws Exception {
+    TaskRestService taskRestService = newRestServiceWithExtensions();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    when(taskService.filterTasks(any(TaskListFilter.class))).thenThrow(new IllegalStateException("/internal/path of mary"));
+
+    Response response = taskRestService.filterTasks(null, -2, null, null, null, null, null, null, false, false, null, null, null, null, null, null, null, 0, 0, false, false, null);
+
+    assertEquals(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), response.getStatus());
+    assertEquals(TaskRestService.FILTER_ERROR_MESSAGE, response.getEntity());
+  }
+
   private TaskRestService newRestServiceWithExtensions() {
     TaskRestService taskRestService = new TaskRestService(taskService,
                                                           commentService,
