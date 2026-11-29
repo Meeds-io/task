@@ -135,6 +135,27 @@ export function saveFilterSettings(valueOfFilter) {
     }
   });
 }
+/**
+ * Reads the groupings other add-ons offer on a project board.
+ * @param {Number} projectId the board's project
+ * @returns {Promise<Array>} the options [{key, label}]; rejected on any
+ *   answer but 200
+ */
+export function getGroupOptions(projectId) {
+  return fetch(`/task-management/rest/groupings/${projectId}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+    },
+  }).then((resp) => {
+    if (resp && resp.ok) {
+      return resp.json();
+    } else {
+      throw new Error(`Error reading the board groupings: ${resp && resp.status}`);
+    }
+  });
+}
 export function getFilterSettings(ProjectId,currentTabView) {
   const projectId = Number(ProjectId) || 0;
   const tabView = currentTabView || 'list';
