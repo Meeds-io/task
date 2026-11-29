@@ -132,7 +132,7 @@ public class TaskFilterSettingServiceTest {
     when(userAcl.getUserIdentity(USERNAME)).thenReturn(identity);
     when(project.canView(identity)).thenReturn(false);
 
-    assertThrows(IllegalAccessException.class, () -> taskFilterSettingService.saveSetting(setting, USERNAME));
+    assertHidden( () -> taskFilterSettingService.saveSetting(setting, USERNAME));
 
     verify(settingService, never()).set(any(), any(), anyString(), any());
   }
@@ -142,7 +142,7 @@ public class TaskFilterSettingServiceTest {
     TaskFilterSetting setting = new TaskFilterSetting(PROJECT_ID, "board", "dueDate", "title");
     when(projectService.getProject(PROJECT_ID)).thenThrow(new EntityNotFoundException(PROJECT_ID, ProjectDto.class));
 
-    assertThrows(ObjectNotFoundException.class, () -> taskFilterSettingService.saveSetting(setting, USERNAME));
+    assertHidden(() -> taskFilterSettingService.saveSetting(setting, USERNAME));
 
     verify(settingService, never()).set(any(), any(), anyString(), any());
   }
@@ -153,7 +153,7 @@ public class TaskFilterSettingServiceTest {
     when(projectService.getProject(PROJECT_ID)).thenReturn(project);
     when(userAcl.getUserIdentity(USERNAME)).thenReturn(null);
 
-    assertThrows(IllegalAccessException.class, () -> taskFilterSettingService.saveSetting(setting, USERNAME));
+    assertHidden( () -> taskFilterSettingService.saveSetting(setting, USERNAME));
 
     verify(project, never()).canView(any());
     verify(settingService, never()).set(any(), any(), anyString(), any());
@@ -166,7 +166,7 @@ public class TaskFilterSettingServiceTest {
     when(userAcl.getUserIdentity(USERNAME)).thenReturn(identity);
     when(project.canView(identity)).thenReturn(false);
 
-    assertThrows(IllegalAccessException.class, () -> taskFilterSettingService.saveSetting(setting, USERNAME));
+    assertHidden( () -> taskFilterSettingService.saveSetting(setting, USERNAME));
 
     verify(settingService, never()).set(any(), any(), anyString(), any());
   }
@@ -242,7 +242,7 @@ public class TaskFilterSettingServiceTest {
     when(userAcl.getUserIdentity(USERNAME)).thenReturn(identity);
     when(project.canView(identity)).thenReturn(false);
 
-    assertThrows(IllegalAccessException.class,
+    assertHidden(
                  () -> taskFilterSettingService.getSetting(PROJECT_ID, "../../other", USERNAME));
 
     verify(settingService, never()).get(any(), any(), anyString());
@@ -254,9 +254,18 @@ public class TaskFilterSettingServiceTest {
     when(userAcl.getUserIdentity(USERNAME)).thenReturn(identity);
     when(project.canView(identity)).thenReturn(false);
 
-    assertThrows(IllegalAccessException.class, () -> taskFilterSettingService.getSetting(PROJECT_ID, "list", USERNAME));
+    assertHidden( () -> taskFilterSettingService.getSetting(PROJECT_ID, "list", USERNAME));
 
     verify(settingService, never()).get(any(), any(), anyString());
+  }
+
+  /**
+   * Asserts that a refusal is the one a missing project gets, so a hidden
+   * project is not told from a missing one.
+   */
+  private static void assertHidden(org.junit.function.ThrowingRunnable call) {
+    ObjectNotFoundException exception = assertThrows(ObjectNotFoundException.class, call);
+    assertEquals("task.filter.project.notFound", exception.getMessage());
   }
 
   private SettingValue<String> storedValue(String json) {

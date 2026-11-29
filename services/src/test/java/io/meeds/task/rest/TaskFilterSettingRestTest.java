@@ -79,18 +79,6 @@ public class TaskFilterSettingRestTest {
   }
 
   @Test
-  public void getSettingAnswers403WithTheMessageCode() throws Exception {
-    when(taskFilterSettingService.getSetting(anyLong(),
-                                             anyString(),
-                                             any())).thenThrow(new IllegalAccessException("task.filter.project.notAccessible"));
-
-    mockMvc.perform(get("/filter/settings").param("projectId", "5").param("tabView", "board"))
-           .andExpect(status().isForbidden())
-           .andExpect(header().string("Cache-Control", "no-store, private"))
-           .andExpect(jsonPath("$.message").value("task.filter.project.notAccessible"));
-  }
-
-  @Test
   public void getSettingAnswers404WithTheMessageCode() throws Exception {
     when(taskFilterSettingService.getSetting(anyLong(),
                                              anyString(),
