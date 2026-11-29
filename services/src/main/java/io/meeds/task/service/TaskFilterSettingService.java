@@ -45,6 +45,9 @@ public class TaskFilterSettingService {
    */
   public static final String             PROJECT_NOT_FOUND_CODE = "task.filter.project.notFound";
 
+  /** The message code of a grouping term the save refuses. */
+  public static final String             GROUP_BY_INVALID_CODE  = "task.filter.groupBy.invalid";
+
   private static final String            LIST_TAB_VIEW   = "list";
 
   private static final Set<String>       TAB_VIEWS       = Set.of(LIST_TAB_VIEW, "board", "gantt");
@@ -70,23 +73,30 @@ public class TaskFilterSettingService {
 
   private final UserACL                  userAcl;
 
+  private final TaskGroupExtensionService taskGroupExtensionService;
+
   /**
    * @param taskFilterSettingStorage the per-user store of the filters
    * @param projectService reads the project a filter belongs to
    * @param userAcl resolves the caller's identity
+   * @param taskGroupExtensionService tells the contributed grouping keys
+   *          apart
    */
   @Autowired
   public TaskFilterSettingService(TaskFilterSettingStorage taskFilterSettingStorage,
                                   ProjectService projectService,
-                                  UserACL userAcl) {
+                                  UserACL userAcl,
+                                  TaskGroupExtensionService taskGroupExtensionService) {
     this.taskFilterSettingStorage = taskFilterSettingStorage;
     this.projectService = projectService;
     this.userAcl = userAcl;
+    this.taskGroupExtensionService = taskGroupExtensionService;
   }
 
   /**
    * Reads the caller's stored group and sort terms of a project and a tab
-   * view. A stored value outside the offered sets reads back as {@code ""}.
+   * view. A stored value outside the offered sets reads back as {@code ""},
+   * and so does a contributed grouping key whose plugin is not registered.
    *
    * @param projectId the project, {@code 0} for the caller's own tasks
    * @param tabView {@code list}, {@code board} or {@code gantt}; blank means
@@ -107,12 +117,15 @@ public class TaskFilterSettingService {
     }
     return new TaskFilterSetting(projectId,
                                  view,
-                                 GROUP_BY_VALUES.contains(stored.groupBy()) ? stored.groupBy() : "",
+                                 readGroupBy(stored.groupBy()),
                                  ORDER_BY_VALUES.contains(stored.orderBy()) ? stored.orderBy() : "");
   }
 
   /**
-   * Saves the caller's group and sort terms of a project and a tab view.
+   * Saves the caller's group and sort terms of a project and a tab view. A
+   * contributed grouping key is saved as sent on a project when its plugin is
+   * registered and accepts its syntax, whether or not the option is offered
+   * now, and as {@code ""} when its plugin is not registered.
    *
    * @param setting the terms to save
    * @param username the caller
@@ -120,7 +133,8 @@ public class TaskFilterSettingService {
    * @throws ObjectNotFoundException when the project does not exist or the
    *           caller may not view it
    * @throws IllegalArgumentException with a message code for a value outside
-   *           the offered sets
+   *           the offered sets, a contributed grouping key outside a project
+   *           or a malformed one
    */
   public TaskFilterSetting saveSetting(TaskFilterSetting setting,
                                        String username) throws ObjectNotFoundException {
@@ -129,7 +143,7 @@ public class TaskFilterSettingService {
     }
     checkProjectAccess(setting.projectId(), username);
     String view = checkTabView(setting.tabView());
-    String groupBy = checkValue(setting.groupBy(), GROUP_BY_VALUES, "task.filter.groupBy.invalid");
+    String groupBy = checkGroupBy(setting.groupBy(), setting.projectId());
     String orderBy = checkValue(setting.orderBy(), ORDER_BY_VALUES, "task.filter.orderBy.invalid");
     TaskFilterSetting saved = new TaskFilterSetting(setting.projectId(), view, groupBy, orderBy);
     taskFilterSettingStorage.saveSetting(saved, username);
@@ -161,6 +175,42 @@ public class TaskFilterSettingService {
     if (identity == null || !project.canView(identity)) {
       throw new ObjectNotFoundException(PROJECT_NOT_FOUND_CODE);
     }
+  }
+
+  /**
+   * Checks the grouping term of a save.
+   *
+   * @param groupBy the requested term
+   * @param projectId the project the term is saved for
+   * @return the term to save: as sent, {@code ""} when blank or when it names
+   *         a contributed plugin that is not registered
+   * @throws IllegalArgumentException with {@code task.filter.groupBy.invalid}
+   *           for a built-in term outside the set, a contributed key outside
+   *           a project, or a malformed contributed key
+   */
+  private String checkGroupBy(String groupBy, long projectId) {
+    if (!taskGroupExtensionService.isExtensionKey(groupBy)) {
+      return checkValue(groupBy, GROUP_BY_VALUES, GROUP_BY_INVALID_CODE);
+    } else if (projectId <= 0) {
+      throw new IllegalArgumentException(GROUP_BY_INVALID_CODE);
+    } else if (!taskGroupExtensionService.hasPlugin(groupBy)) {
+      return "";
+    } else if (!taskGroupExtensionService.isWellFormed(groupBy)) {
+      throw new IllegalArgumentException(GROUP_BY_INVALID_CODE);
+    }
+    return groupBy;
+  }
+
+  /**
+   * @param groupBy a stored grouping term
+   * @return the term, {@code ""} when it is outside the set or a contributed
+   *         key whose plugin is not registered
+   */
+  private String readGroupBy(String groupBy) {
+    if (taskGroupExtensionService.isExtensionKey(groupBy)) {
+      return taskGroupExtensionService.hasPlugin(groupBy) ? groupBy : "";
+    }
+    return GROUP_BY_VALUES.contains(groupBy) ? groupBy : "";
   }
 
   /**
