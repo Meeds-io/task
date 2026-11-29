@@ -74,11 +74,15 @@ public class TaskFilterSettingServiceTest {
 
   private TaskFilterSettingService taskFilterSettingService;
 
+  private TaskGroupExtensionService taskGroupExtensionService;
+
   @Before
   public void setUp() {
+    taskGroupExtensionService = new TaskGroupExtensionService(projectService);
     taskFilterSettingService = new TaskFilterSettingService(new TaskFilterSettingStorage(settingService),
                                                             projectService,
-                                                            userAcl);
+                                                            userAcl,
+                                                            taskGroupExtensionService);
   }
 
   @Test
@@ -257,6 +261,131 @@ public class TaskFilterSettingServiceTest {
     assertHidden( () -> taskFilterSettingService.getSetting(PROJECT_ID, "list", USERNAME));
 
     verify(settingService, never()).get(any(), any(), anyString());
+  }
+
+  /**
+   * A well-formed contributed key of a registered plugin is saved as sent,
+   * whether or not the option is offered now: only its syntax is checked.
+   */
+  @Test
+  public void saveSettingStoresAWellFormedExtensionKey() throws Exception {
+    registerFormsPlugin();
+    viewableProject();
+    TaskFilterSetting setting = new TaskFilterSetting(PROJECT_ID, "board", "ext:forms.field:3.7", "title");
+
+    TaskFilterSetting saved = taskFilterSettingService.saveSetting(setting, USERNAME);
+
+    assertEquals("ext:forms.field:3.7", saved.groupBy());
+    ArgumentCaptor<SettingValue> value = ArgumentCaptor.forClass(SettingValue.class);
+    verify(settingService).set(any(), any(), eq("filterTask"), value.capture());
+    assertEquals("ext:forms.field:3.7", new JSONObject(value.getValue().getValue().toString()).getString("groupBy"));
+  }
+
+  /**
+   * A contributed key its plugin finds malformed is refused, and so is any
+   * contributed key outside a project.
+   */
+  @Test
+  public void saveSettingRefusesAMalformedExtensionKeyOrOneOutsideAProject() throws Exception {
+    io.meeds.task.plugin.TaskGroupPlugin plugin = registerFormsPlugin();
+    when(plugin.isWellFormed("x.y")).thenReturn(false);
+    viewableProject();
+
+    IllegalArgumentException malformed =
+                                        assertThrows(IllegalArgumentException.class,
+                                                     () -> taskFilterSettingService.saveSetting(new TaskFilterSetting(PROJECT_ID,
+                                                                                                                      "board",
+                                                                                                                      "ext:forms.field:x.y",
+                                                                                                                      ""),
+                                                                                                USERNAME));
+    IllegalArgumentException noProject =
+                                        assertThrows(IllegalArgumentException.class,
+                                                     () -> taskFilterSettingService.saveSetting(new TaskFilterSetting(0,
+                                                                                                                      "list",
+                                                                                                                      "ext:forms.field:3.7",
+                                                                                                                      ""),
+                                                                                                USERNAME));
+
+    assertEquals("task.filter.groupBy.invalid", malformed.getMessage());
+    assertEquals("task.filter.groupBy.invalid", noProject.getMessage());
+    verify(settingService, never()).set(any(), any(), anyString(), any());
+  }
+
+  /**
+   * An option key holding {@code &} is refused on save even when the plugin's
+   * own syntax check accepts it.
+   */
+  @Test
+  public void saveSettingRefusesAnExtensionKeyOutsideTheCharsetWhateverThePluginSays() throws Exception {
+    registerFormsPlugin();
+    viewableProject();
+
+    IllegalArgumentException exception =
+                                       assertThrows(IllegalArgumentException.class,
+                                                    () -> taskFilterSettingService.saveSetting(new TaskFilterSetting(PROJECT_ID,
+                                                                                                                     "board",
+                                                                                                                     "ext:forms.field:3&7",
+                                                                                                                     ""),
+                                                                                               USERNAME));
+
+    assertEquals("task.filter.groupBy.invalid", exception.getMessage());
+  }
+
+  /**
+   * A contributed key whose plugin is not registered is saved as {@code ""},
+   * so a sort-only change from a browser still holding it is no error.
+   */
+  @Test
+  public void saveSettingStoresAnExtensionKeyOfNoPluginAsEmpty() throws Exception {
+    viewableProject();
+
+    TaskFilterSetting saved = taskFilterSettingService.saveSetting(new TaskFilterSetting(PROJECT_ID,
+                                                                                         "board",
+                                                                                         "ext:forms.field:3.7",
+                                                                                         "title"),
+                                                                   USERNAME);
+
+    assertEquals("", saved.groupBy());
+    assertEquals("title", saved.orderBy());
+  }
+
+  /**
+   * A stored contributed key reads back unchanged while its plugin is
+   * registered, and as {@code ""} once it is gone.
+   */
+  @Test
+  public void getSettingReadsAStoredExtensionKeyOnlyWhileItsPluginIsRegistered() throws Exception {
+    viewableProject();
+    doReturn(storedValue("{\"groupBy\":\"ext:forms.field:3.7\",\"orderBy\":\"title\"}")).when(settingService)
+                                                                                         .get(Context.USER.id(USERNAME),
+                                                                                              Scope.APPLICATION.id("task-5-board"),
+                                                                                              "filterTask");
+
+    assertEquals("", taskFilterSettingService.getSetting(PROJECT_ID, "board", USERNAME).groupBy());
+    registerFormsPlugin();
+    assertEquals("ext:forms.field:3.7", taskFilterSettingService.getSetting(PROJECT_ID, "board", USERNAME).groupBy());
+  }
+
+  /**
+   * Registers a grouping plugin under {@code forms.field} that accepts the
+   * option key {@code 3.7}.
+   */
+  private io.meeds.task.plugin.TaskGroupPlugin registerFormsPlugin() {
+    io.meeds.task.plugin.TaskGroupPlugin plugin = org.mockito.Mockito.mock(io.meeds.task.plugin.TaskGroupPlugin.class,
+                                                                          org.mockito.Mockito.withSettings().lenient());
+    when(plugin.getId()).thenReturn("forms.field");
+    when(plugin.isWellFormed("3.7")).thenReturn(true);
+    taskGroupExtensionService.addPlugin(plugin);
+    return plugin;
+  }
+
+  /**
+   * Stubs the project as one the user views.
+   */
+  private void viewableProject() throws Exception {
+    when(projectService.getProject(PROJECT_ID)).thenReturn(project);
+    when(userAcl.getUserIdentity(USERNAME)).thenReturn(identity);
+    when(project.canView(identity)).thenReturn(true);
   }
 
   /**
