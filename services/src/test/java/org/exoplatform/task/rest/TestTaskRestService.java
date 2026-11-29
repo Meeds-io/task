@@ -21,6 +21,7 @@ package org.exoplatform.task.rest;
 import java.util.Objects;
 import org.exoplatform.task.model.TaskListFilter;
 import io.meeds.task.service.TaskFilterExtensionService;
+import io.meeds.task.service.TaskGroupExtensionService;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
@@ -66,6 +67,9 @@ public class TestTaskRestService {
 
   @Mock
   TaskFilterExtensionService taskFilterExtensionService;
+
+  @Mock
+  TaskGroupExtensionService  taskGroupExtensionService;
 
   @Mock
   TaskService    taskService;
@@ -1618,6 +1622,76 @@ public class TestTaskRestService {
     assertEquals(TaskRestService.FILTER_ERROR_MESSAGE, response.getEntity());
   }
 
+  /**
+   * A contributed grouping outside a single project (« My tasks », « All
+   * projects ») is treated as none: the page answers ungrouped, the query sees
+   * no grouping and no plugin is reached.
+   */
+  @Test
+  public void testFilterTasksIgnoresAnExtensionGroupingOutsideAProject() throws Exception {
+    TaskRestService taskRestService = newRestServiceWithExtensions();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    when(taskService.filterTasks(any(TaskListFilter.class))).thenReturn(new TasksList(new ArrayList<>(), 0));
+
+    for (long projectId : new long[] { -2, 0 }) {
+      Response response = taskRestService.filterTasks(null, projectId, null, null, null, null, null, null, false, false, null, null, "ext:forms.field:3.7", null, null, null, null, 0, 0, false, false, null);
+      assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+      assertTrue(response.getEntity() instanceof PaginatedTaskList);
+    }
+    verifyNoInteractions(taskGroupExtensionService);
+    org.mockito.ArgumentCaptor<TaskListFilter> sent = org.mockito.ArgumentCaptor.forClass(TaskListFilter.class);
+    verify(taskService, times(2)).filterTasks(sent.capture());
+    assertTrue(sent.getAllValues().stream().allMatch(f -> "".equals(f.getGroupBy())));
+  }
+
+  /**
+   * On a project the viewer views, a contributed grouping answers the groups
+   * the registry built, sent private and no-store; when the registry builds
+   * none, the page answers ungrouped.
+   */
+  @Test
+  public void testFilterTasksGroupsByAnExtensionGroupingOnAViewableProject() throws Exception {
+    TaskRestService taskRestService = newRestServiceWithExtensions();
+    Identity root = new Identity("root");
+    ConversationState.setCurrent(new ConversationState(root));
+    when(projectService.getProject(7L)).thenReturn(viewableProject(7L));
+    when(taskService.filterTasks(any(TaskListFilter.class))).thenReturn(new TasksList(new ArrayList<>(), 0));
+    Map<org.exoplatform.task.model.GroupKey, List<org.exoplatform.task.rest.model.TaskEntity>> groups = new LinkedHashMap<>();
+    groups.put(new org.exoplatform.task.model.GroupKey("Acme", "ext:forms.field:c1", 0), new ArrayList<>());
+    when(taskGroupExtensionService.<org.exoplatform.task.rest.model.TaskEntity> group(eq(7L), eq("ext:forms.field:3.7"), anyList(), any(), eq(root), any()))
+                                                                                                          .thenReturn(Optional.of(groups))
+                                                                                                          .thenReturn(Optional.empty());
+
+    Response grouped = taskRestService.filterTasks(null, 7, null, null, null, null, null, null, false, false, null, null, "ext:forms.field:3.7", null, null, null, null, 0, 0, false, false, null);
+    Response ungrouped = taskRestService.filterTasks(null, 7, null, null, null, null, null, null, false, false, null, null, "ext:forms.field:3.7", null, null, null, null, 0, 0, false, false, null);
+
+    assertEquals(Response.Status.OK.getStatusCode(), grouped.getStatus());
+    assertTrue(grouped.getEntity() instanceof org.exoplatform.task.rest.model.FiltreTaskList);
+    javax.ws.rs.core.CacheControl cacheControl = (javax.ws.rs.core.CacheControl) grouped.getMetadata().getFirst("Cache-Control");
+    assertTrue(cacheControl.isNoStore());
+    assertTrue(cacheControl.isPrivate());
+    assertTrue(ungrouped.getEntity() instanceof PaginatedTaskList);
+  }
+
+  /**
+   * On a project the viewer does not view, a contributed grouping reaches no
+   * plugin: the service's empty list answers ungrouped.
+   */
+  @Test
+  public void testFilterTasksNeverGroupsAHiddenProject() throws Exception {
+    TaskRestService taskRestService = newRestServiceWithExtensions();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto hidden = new ProjectDto();
+    hidden.setId(8L);
+    when(projectService.getProject(8L)).thenReturn(hidden);
+    when(taskService.filterTasks(any(TaskListFilter.class))).thenReturn(new TasksList(new ArrayList<>(), 0));
+
+    Response response = taskRestService.filterTasks(null, 8, null, null, null, null, null, null, false, false, null, null, "ext:forms.field:3.7", null, null, null, null, 0, 0, false, false, null);
+
+    assertTrue(response.getEntity() instanceof PaginatedTaskList);
+    verifyNoInteractions(taskGroupExtensionService);
+  }
+
   private TaskRestService newRestServiceWithExtensions() {
     TaskRestService taskRestService = new TaskRestService(taskService,
                                                           commentService,
@@ -1629,6 +1703,7 @@ public class TestTaskRestService {
                                                           favoriteService,
                                                           identityManager);
     taskRestService.setTaskFilterExtensionService(taskFilterExtensionService);
+    taskRestService.setTaskGroupExtensionService(taskGroupExtensionService);
     return taskRestService;
   }
 
