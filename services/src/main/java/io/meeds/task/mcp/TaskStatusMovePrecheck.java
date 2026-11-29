@@ -61,6 +61,12 @@ public class TaskStatusMovePrecheck implements McpToolCallPrecheck {
   /** The refusal of an argument that is not an id. */
   static final String              MSG_NOT_AN_ID = "Parameter '%s' must be an integer id";
 
+  /**
+   * The fixed text of a failure that is no refusal of the move: a service it
+   * is resolved with failed, whose own text never reaches the model.
+   */
+  static final String              MSG_NOT_CHECKED = "The move of task '%s' could not be checked";
+
   private final TaskStatusResolver resolver;
 
   /**
@@ -96,6 +102,9 @@ public class TaskStatusMovePrecheck implements McpToolCallPrecheck {
    * @param username the user the call runs as
    * @throws IllegalArgumentException with the tool's refusal when the move
    *           would be refused
+   * @throws IllegalStateException with a fixed text when a service the move
+   *           is resolved with fails otherwise, so that only the refusals
+   *           written for the model reach it, as the precheck contract asks
    */
   @Override
   public void check(String toolName, Map<String, Object> arguments, String username) {
@@ -111,8 +120,12 @@ public class TaskStatusMovePrecheck implements McpToolCallPrecheck {
                        statusName == null ? null : String.valueOf(statusName),
                        username,
                        locale(username));
+    } catch (TaskStatusMoveRefusedException e) {
+      throw e;
     } catch (ObjectNotFoundException | IllegalAccessException e) {
       throw new IllegalArgumentException(e.getMessage(), e);
+    } catch (RuntimeException e) {
+      throw new IllegalStateException(MSG_NOT_CHECKED.formatted(taskId), e);
     }
   }
 
@@ -128,7 +141,10 @@ public class TaskStatusMovePrecheck implements McpToolCallPrecheck {
    * @param value an id argument as parsed from the call input
    * @param name the argument's name, as the model writes it
    * @return the id, null when the argument is missing
-   * @throws IllegalArgumentException when the argument is not an integer
+   * @throws IllegalArgumentException when the argument is not an integer:
+   *           the input schema types it {@code integer}, so a fractional
+   *           number such as 2.5 is refused here on purpose, even where the
+   *           tool's argument binding would round it
    */
   private static Long id(Object value, String name) {
     if (value == null) {

@@ -110,7 +110,7 @@ class TaskStatusResolver {
    * @throws ObjectNotFoundException when the task or the status doesn't
    *           exist, the status is on another board, or no status of the
    *           task's board has that name
-   * @throws IllegalArgumentException when both or neither of the status's id
+   * @throws TaskStatusMoveRefusedException when both or neither of the status's id
    *           and name are given, or when several statuses of the board have
    *           that name
    */
@@ -121,7 +121,7 @@ class TaskStatusResolver {
                          Locale locale) throws IllegalAccessException, ObjectNotFoundException {
     boolean byName = StringUtils.isNotBlank(statusName);
     if (byName == (statusId != null)) {
-      throw new IllegalArgumentException(MSG_STATUS_ID_OR_NAME);
+      throw new TaskStatusMoveRefusedException(MSG_STATUS_ID_OR_NAME);
     }
     TaskDto task = getTask(taskId);
     if (task == null) {
@@ -204,7 +204,7 @@ class TaskStatusResolver {
    * @throws ObjectNotFoundException when the task is on no board, or no
    *           status of its board has that name; the message names the
    *           board's statuses
-   * @throws IllegalArgumentException when several statuses of the board have
+   * @throws TaskStatusMoveRefusedException when several statuses of the board have
    *           that name; the message names them with their ids
    */
   private StatusDto findStatusByName(TaskDto task, String statusName, Locale locale) throws ObjectNotFoundException {
@@ -226,10 +226,10 @@ class TaskStatusResolver {
                                                                                                                locale))
                                                                                     .collect(Collectors.joining("\", \""))));
     } else if (matching.size() > 1) {
-      throw new IllegalArgumentException(MSG_STATUS_NAME_AMBIGUOUS.formatted(statusName.strip(),
-                                                                             JsonUtils.toJsonString(matching.stream()
-                                                                                                            .map(TaskStatusResolver::toProjectStatus)
-                                                                                                            .toList())));
+      throw new TaskStatusMoveRefusedException(MSG_STATUS_NAME_AMBIGUOUS.formatted(statusName.strip(),
+                                                                                   JsonUtils.toJsonString(matching.stream()
+                                                                                                                  .map(TaskStatusResolver::toProjectStatus)
+                                                                                                                  .toList())));
     }
     return matching.get(0);
   }

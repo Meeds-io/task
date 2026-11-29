@@ -25,6 +25,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -233,6 +234,25 @@ public class TaskStatusMovePrecheckTest {
                  assertThrows(IllegalArgumentException.class,
                               () -> precheck.check("update_task_status", arguments(TASK_ID, 2.5, null), MARY)).getMessage());
     verify(statusService, never()).getStatus(anyLong());
+  }
+
+  /**
+   * A service failure while the move is resolved is no refusal: its own text
+   * never reaches the model, only a fixed one, while the precheck's own
+   * refusals still do. Mutant: the RuntimeException catch dropped, or the
+   * refusals caught with it.
+   */
+  @Test
+  public void aServiceFailureReachesTheModelAsAFixedTextOnly() {
+    when(statusService.getStatuses(PROJECT_ID)).thenThrow(new IllegalArgumentException("could not prepare statement [select s1_0.id from TASK_STATUS]"));
+    IllegalStateException failure = assertThrows(IllegalStateException.class,
+                                                 () -> precheck.check("update_task_status", arguments(TASK_ID, null, "Doing"), MARY));
+    assertEquals("The move of task '20951' could not be checked", failure.getMessage());
+    StatusDto requestInProgress = status(4L, "In Progress", project);
+    doReturn(List.of(toDo, inProgress, requestInProgress)).when(statusService).getStatuses(PROJECT_ID);
+    assertTrue(assertThrows(IllegalArgumentException.class,
+                            () -> precheck.check("update_task_status", arguments(TASK_ID, null, "In Progress"), MARY)).getMessage()
+                                                                                                                 .startsWith("Several columns of the task's board are named \"In Progress\""));
   }
 
   private static Map<String, Object> arguments(Object taskId, Object statusId, Object statusName) {
