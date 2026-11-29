@@ -62,6 +62,17 @@
         <v-radio
           :label="$t('label.task.completed')"
           value="completed" />
+        <v-radio
+          v-for="option in extensionOptions"
+          :key="option.key"
+          :label="option.label"
+          :value="option.key"
+          class="tasksGroupExtensionOption" />
+        <v-radio
+          v-if="storedExtensionKeyMissing"
+          :label="storedExtensionLabel"
+          :value="groupBy"
+          class="tasksGroupExtensionOption tasksGroupExtensionStoredOption" />
       </v-radio-group>
     </div>
   </div>
@@ -77,15 +88,50 @@ export default {
       type: String,
       default: ''
     },
+    projectId: {
+      type: [String, Number],
+      default: ''
+    },
   },
   data() {
     return {
       groupBy: this.value,
-      scaleBy: 'Week'
-
+      scaleBy: 'Week',
+      extensionOptions: [],
+      // Whether the last options read answered 200: only then is a stored
+      // contributed grouping it lacks shown as not available
+      extensionOptionsLoaded: false,
+      extensionOptionsRead: 0,
     };
   },
+  computed: {
+    /**
+     * A stored contributed grouping the options do not hold (not read yet,
+     * read failed, or no more offered) keeps a radio of its own, so the
+     * mandatory radio group always holds the bound value.
+     * @returns {boolean} true when that radio is shown
+     */
+    storedExtensionKeyMissing() {
+      return !!this.groupBy && this.groupBy.startsWith('ext:')
+        && !this.extensionOptions.some(option => option.key === this.groupBy);
+    },
+    storedExtensionLabel() {
+      return this.extensionOptionsLoaded ? this.$t('label.task.group.unavailable') : this.$t('label.task.group.extension');
+    },
+  },
   watch: {
+    value(val) {
+      if (val !== this.groupBy) {
+        this.groupBy = val;
+      }
+    },
+    projectId() {
+      // Another board's options are read at the next opening of the drawer;
+      // until then the previous board's are dropped, and so is a read in flight
+      this.extensionOptionsRead++;
+      this.extensionOptions = [];
+      this.extensionOptionsLoaded = false;
+    },
     groupBy(val) {
       this.$emit('input', val);
     },
@@ -98,7 +144,39 @@ export default {
       this.groupBy = groupBy;
     });
   },
+  methods: {
+    /**
+     * Reads the groupings other add-ons offer on the board. A failed read
+     * keeps a stored contributed grouping labelled as pending, since the
+     * board may still be grouped by it.
+     * @returns {Promise} resolved once the answer is applied or dropped
+     */
+    loadOptions() {
+      const projectId = Number(this.projectId) || 0;
+      const read = ++this.extensionOptionsRead;
+      if (projectId <= 0 || this.taskViewTabName === 'gantt') {
+        this.extensionOptions = [];
+        this.extensionOptionsLoaded = false;
+        return Promise.resolve();
+      }
+      return this.$projectService.getGroupOptions(projectId).then(options => {
+        if (read === this.extensionOptionsRead) {
+          this.extensionOptions = options || [];
+          this.extensionOptionsLoaded = true;
+        }
+      }).catch(e => {
+        console.error('Error reading the board groupings', e);
+        if (read === this.extensionOptionsRead) {
+          this.extensionOptions = [];
+          this.extensionOptionsLoaded = false;
+        }
+      });
+    },
+  },
   mounted() {
+    // The drawer content is mounted at its first opening, which reads the options;
+    // the parent's open() reads them again at each later opening
+    this.loadOptions();
     this.$nextTick(() => {
       const radiogroup = this.$el.querySelector('[role="radiogroup"]');
       if (radiogroup) {
