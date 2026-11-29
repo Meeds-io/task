@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.stream.Collectors;
@@ -40,6 +41,7 @@ import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
+import javax.ws.rs.core.CacheControl;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 
@@ -101,6 +103,7 @@ import io.meeds.social.html.model.HtmlTransformerContext;
 import io.meeds.social.html.utils.HtmlUtils;
 import io.meeds.task.plugin.TaskPermanentLinkPlugin;
 import io.meeds.task.service.TaskFilterExtensionService;
+import io.meeds.task.service.TaskGroupExtensionService;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -141,6 +144,8 @@ public class TaskRestService implements ResourceContainer {
   private IdentityManager  identityManager;
 
   private TaskFilterExtensionService taskFilterExtensionService;
+
+  private TaskGroupExtensionService taskGroupExtensionService;
 
   private static final String PERCENT_ENCODED_REGEX = "%(?![0-9a-fA-F]{2})";
 
@@ -212,6 +217,28 @@ public class TaskRestService implements ResourceContainer {
    */
   void setTaskFilterExtensionService(TaskFilterExtensionService taskFilterExtensionService) {
     this.taskFilterExtensionService = taskFilterExtensionService;
+  }
+
+  /**
+   * Returns the builder of the groupings other add-ons contribute, looked up
+   * on first use.
+   *
+   * @return the grouping registry
+   */
+  TaskGroupExtensionService getTaskGroupExtensionService() {
+    if (taskGroupExtensionService == null) {
+      taskGroupExtensionService = CommonsUtils.getService(TaskGroupExtensionService.class);
+    }
+    return taskGroupExtensionService;
+  }
+
+  /**
+   * Sets the builder of the groupings other add-ons contribute.
+   *
+   * @param taskGroupExtensionService the grouping registry
+   */
+  void setTaskGroupExtensionService(TaskGroupExtensionService taskGroupExtensionService) {
+    this.taskGroupExtensionService = taskGroupExtensionService;
   }
 
 
@@ -498,7 +525,9 @@ public class TaskRestService implements ResourceContainer {
       taskListFilter.setNoProjPermission(noProjPermission);
       taskListFilter.setNoLblPermission(noLblPermission);
       taskListFilter.setOrderBy(orderBy);
-      taskListFilter.setGroupBy(groupBy);
+      // A contributed grouping is built here, after the page; the query sees none
+      boolean extensionGrouping = StringUtils.startsWith(groupBy, TaskGroupExtensionService.EXTENSION_PREFIX);
+      taskListFilter.setGroupBy(extensionGrouping ? "" : groupBy);
       taskListFilter.setOffset(offset);
       taskListFilter.setLimit(limit);
       taskListFilter.setExtensionConditions(extensionConditions);
@@ -515,6 +544,22 @@ public class TaskRestService implements ResourceContainer {
       // guess it (a wrong guess could otherwise invert an un-bookmark into an add-favorite call).
       taskList.forEach(task -> task.setFavorite(favoriteTaskIds.contains(task.getId())));
 
+      if (extensionGrouping) {
+        List<TaskEntity> entities = taskList.stream().map(task -> getTaskDetails(task, currIdentity)).toList();
+        if (projectId > 0 && !noProjPermission) {
+          Optional<Map<GroupKey, List<TaskEntity>>> groups = getTaskGroupExtensionService().group(projectId,
+                                                                                                  groupBy,
+                                                                                                  entities,
+                                                                                                  TaskEntity::getId,
+                                                                                                  currIdentity,
+                                                                                                  currentLocale());
+          if (groups.isPresent()) {
+            // The group labels come from another add-on's values, behind its checks for this viewer
+            return Response.ok(new FiltreTaskList(groups.get())).cacheControl(privateNoStore()).build();
+          }
+        }
+        return Response.ok(new PaginatedTaskList(entities, tasksSize)).build();
+      }
       if (StringUtils.isNotBlank(groupBy)
           && !TaskUtil.DUEDATE.equalsIgnoreCase(groupBy)
           && !TaskUtil.NONE.equalsIgnoreCase(groupBy)) {
@@ -535,6 +580,17 @@ public class TaskRestService implements ResourceContainer {
       LOG.error("Can't filter Tasks", e);
       return Response.serverError().entity(FILTER_ERROR_MESSAGE).build();
     }
+  }
+
+  /**
+   * @return a cache control that keeps an answer out of every shared cache
+   *         and out of the browser's
+   */
+  private static CacheControl privateNoStore() {
+    CacheControl cacheControl = new CacheControl();
+    cacheControl.setNoStore(true);
+    cacheControl.setPrivate(true);
+    return cacheControl;
   }
 
   /**
