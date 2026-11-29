@@ -58,9 +58,16 @@ class TaskStatusResolver {
   /** The refusal of a move of a task that is on no board. */
   static final String                 MSG_TASK_ON_NO_BOARD      = "Task '%s' is on no board, so it has no column to move to";
 
+  /**
+   * What every refusal of a column the task's board doesn't have ends with:
+   * the assistant lets the user choose (EXO-95105).
+   */
+  static final String                 MSG_ASK_WHICH_COLUMN      = "Ask the user which one is meant; never choose one for them.";
+
   /** The refusal of a name no column of the task's board has. */
   static final String                 MSG_STATUS_NAME_NOT_FOUND =
-                                                                "No column of the task's board is named \"%s\": its columns are \"%s\"";
+                                                                "No column of the task's board is named \"%s\": its columns are \"%s\". "
+                                                                    + MSG_ASK_WHICH_COLUMN;
 
   /** The refusal of a name several columns of the task's board have. */
   static final String                 MSG_STATUS_NAME_AMBIGUOUS =
@@ -132,7 +139,8 @@ class TaskStatusResolver {
     StatusDto status = byName ? findStatusByName(task, statusName, locale) : statusService.getStatus(statusId);
     if (status == null || status.getProject() == null || status.getProject().getId() != projectId(task)) {
       throw new ObjectNotFoundException(TaskMcpTool.MSG_STATUS_NOT_FOUND.formatted(statusId,
-                                                                                    JsonUtils.toJsonString(projectStatuses(projectId(task)))));
+                                                                                    JsonUtils.toJsonString(projectStatuses(projectId(task))))
+          + System.lineSeparator() + MSG_ASK_WHICH_COLUMN);
     }
     return new TaskStatusMove(task, status);
   }

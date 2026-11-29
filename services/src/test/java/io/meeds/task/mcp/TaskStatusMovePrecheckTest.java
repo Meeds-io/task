@@ -120,14 +120,15 @@ public class TaskStatusMovePrecheckTest {
 
   /**
    * « Move task 08 to Doing »: refused before any card, the refusal naming
-   * the board's columns as the board shows them. Mutant: the not-found
-   * refusal dropped (the precheck passes, the card shows).
+   * the board's columns as the board shows them and asking the assistant to
+   * let the user choose. Mutants: the not-found refusal dropped (the precheck
+   * passes, the card shows); the ask dropped from it.
    */
   @Test
   public void aColumnNameTheBoardDoesNotHaveIsRefusedWithTheColumns() {
     IllegalArgumentException refusal = assertThrows(IllegalArgumentException.class,
                                                     () -> precheck.check("update_task_status", arguments(TASK_ID, null, "Doing"), MARY));
-    assertEquals("No column of the task's board is named \"Doing\": its columns are \"To Do\", \"In Progress\", \"Waiting On\"",
+    assertEquals("No column of the task's board is named \"Doing\": its columns are \"To Do\", \"In Progress\", \"Waiting On\". Ask the user which one is meant; never choose one for them.",
                  refusal.getMessage());
     verify(taskService, never()).updateTask(any());
   }
@@ -186,8 +187,9 @@ public class TaskStatusMovePrecheckTest {
   /**
    * A task that doesn't exist, a column of another board or one that doesn't
    * exist, and a call naming both or neither of the id and the name, are
-   * refused before any card. Mutants: the board comparison dropped; the
-   * one-of-the-two check dropped.
+   * refused before any card; a column id the board doesn't have asks the
+   * assistant to let the user choose. Mutants: the board comparison dropped;
+   * the one-of-the-two check dropped; the ask dropped from the id refusal.
    */
   @Test
   public void otherMovesTheToolRefusesAreRefused() throws Exception {
@@ -200,9 +202,10 @@ public class TaskStatusMovePrecheckTest {
     when(otherBoard.getId()).thenReturn(7L);
     StatusDto otherBoardStatus = status(70L, "InProgress", otherBoard);
     when(statusService.getStatus(70L)).thenReturn(otherBoardStatus);
-    assertTrue(assertThrows(IllegalArgumentException.class,
-                            () -> precheck.check("update_task_status", arguments(TASK_ID, 70, null), MARY)).getMessage()
-                                                                                                           .startsWith("Status with identifier '70' is not found"));
+    String otherBoardRefusal = assertThrows(IllegalArgumentException.class,
+                                            () -> precheck.check("update_task_status", arguments(TASK_ID, 70, null), MARY)).getMessage();
+    assertTrue(otherBoardRefusal, otherBoardRefusal.startsWith("Status with identifier '70' is not found"));
+    assertTrue(otherBoardRefusal, otherBoardRefusal.endsWith(TaskStatusResolver.MSG_ASK_WHICH_COLUMN));
     assertThrows(IllegalArgumentException.class, () -> precheck.check("update_task_status", arguments(TASK_ID, 71, null), MARY));
 
     assertEquals(TaskStatusResolver.MSG_STATUS_ID_OR_NAME,
