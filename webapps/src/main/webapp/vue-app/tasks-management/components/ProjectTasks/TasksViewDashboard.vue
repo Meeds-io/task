@@ -229,6 +229,11 @@ export default {
       loadingTasks: false,
       tasksFilter: {},
       filterReadGeneration: 0,
+      // Moves at every load, clear and refresh of the view: an answer is applied only while it holds
+      // the value its request took, so the request that started last wins
+      groupedRefreshSeq: 0,
+      // The labels the grouped view was loaded with, which its refresh sends again
+      loadedLabels: '',
       taskViewTabName: 'board',
       deleteConfirmMessage: null,
       statusList: [],
@@ -281,6 +286,7 @@ export default {
       
       this.getStatusByProject(this.project.id);
       this.tasksList=[];
+      this.groupedRefreshSeq++;
       this.getTasksByProject(this.project.id,'');
       this.getAllProjectTasks(this.project.id);
     }
@@ -289,40 +295,29 @@ export default {
     this.$root.$on('task-filter-extensions-updated', this.refreshForFilterExtensions);
     document.addEventListener('task-filter-extensions-cleared', this.onFilterExtensionsCleared);
     this.$root.$on('task-added', task => {
+      if (this.isGroupedView()) {
+        this.refreshGroupedView();
+        return;
+      }
+      const flatView = this.flatViewState();
       this.$tasksService.filterTasksList(this.tasksFilter, '', '', '', this.project.id).then(data => {
-        if (Array.isArray(data.tasks[0])) {
-          const tasksArrayIndex = data.tasks.findIndex(tasksArray => tasksArray.findIndex(t => t.id === task.id) > -1);
-
-          this.$set(this.tasksList, tasksArrayIndex, data.tasks[tasksArrayIndex]);
-        } else {
-          const taskIndex = data.tasks.findIndex(t => t.id === task.id);
-          this.tasksList.splice(taskIndex, 0, data.tasks[taskIndex]);
+        if (!this.isFlatViewCurrent(flatView)) {
+          return;
         }
+        const taskIndex = data.tasks.findIndex(t => t.id === task.id);
+        this.tasksList.splice(taskIndex, 0, data.tasks[taskIndex]);
       });
     });
 
-    this.$root.$on('task-isCompleted-updated', task => {
+    this.$root.$on('task-isCompleted-updated', () => {
+      if (this.isGroupedView()) {
+        this.refreshGroupedView();
+        return;
+      }
+      const flatView = this.flatViewState();
       this.$tasksService.filterTasksList(this.tasksFilter, '', '', this.searchedLabels, this.project.id).then(data => {
-        if (Array.isArray(data.tasks[0])) {
-
-          const showCompletedTaskFilter = {
-            query: this.tasksFilter.query,
-            groupBy: this.tasksFilter.groupBy,
-            orderBy: this.tasksFilter.orderBy,
-            offset: 0,
-            limit: 0,
-            showCompletedTasks: true,
-          };
-          let tasksArrayIndex = -1;
-
-          this.$tasksService.filterTasksList(showCompletedTaskFilter, '', '', '', this.project.id).then(showCompleteData => {
-            tasksArrayIndex = showCompleteData.tasks.findIndex(tasksArray => tasksArray.findIndex(t => t.id === task.id) > -1);
-            this.$set(this.tasksList, tasksArrayIndex, data.tasks[tasksArrayIndex]);
-          });
-
-        } else {
+        if (this.isFlatViewCurrent(flatView)) {
           this.tasksList = data.tasks;
-
         }
       });
     });
@@ -351,10 +346,8 @@ export default {
     this.$root.$on('deleteTask', (event) => {
       if (event && event.detail) {
         const taskId = event.detail;
-        if (Array.isArray(this.tasksList[0])) {
-          const targetTasksArrayIndex = this.tasksList.findIndex(tasksArray => tasksArray.findIndex(t => t.id === taskId) > -1);
-          const updatedArray = this.tasksList[targetTasksArrayIndex].filter(t => t.id !== taskId);
-          this.$set(this.tasksList, targetTasksArrayIndex, updatedArray);
+        if (this.isGroupedView()) {
+          this.refreshGroupedView();
         } else {
           this.tasksList = this.tasksList.filter(t => t.id !== taskId);
         }
@@ -409,6 +402,80 @@ export default {
       // The whole board is read again, the read a list change makes: a later read always wins, so no
       // answer started before the change can overwrite the changed card
       this.scheduleIndicators(true);
+      // A view grouped by a contributed grouping may group by the value that changed
+      if (this.isGroupedView() && String(this.tasksFilter && this.tasksFilter.groupBy || '').startsWith('ext:')) {
+        this.refreshGroupedView();
+      }
+    },
+    /**
+     * Tells whether the view shows groups: set only from the answer that loaded
+     * it, never inferred from the shape of a list, since a grouped view with no
+     * group holds an empty one.
+     * @returns {boolean} true on a grouped view
+     */
+    isGroupedView() {
+      return !!(this.filterProjectActive && this.groupName);
+    },
+    /**
+     * Reads the whole grouped view again with the filter and labels it was
+     * loaded with, and replaces its groups and their cards together. The
+     * answer is dropped when the board, the tab, the stored filter or the view
+     * moved since the request.
+     * @returns {Promise} resolved once the answer is applied or dropped
+     */
+    refreshGroupedView() {
+      const projectId = this.project && this.project.id;
+      const tab = this.taskViewTabName;
+      const generation = this.filterReadGeneration;
+      const seq = ++this.groupedRefreshSeq;
+      return this.$tasksService.filterTasksList(this.tasksFilter, '', '', this.loadedLabels, projectId).then(data => {
+        if (seq !== this.groupedRefreshSeq
+            || generation !== this.filterReadGeneration
+            || !this.project || projectId !== this.project.id
+            || tab !== this.taskViewTabName) {
+          return;
+        }
+        this.applyFilterAnswer(data);
+      }).catch(e => console.error('Error refreshing the grouped tasks', e));
+    },
+    /**
+     * Shows an answer of the filter endpoint: its groups when it is grouped,
+     * its list otherwise.
+     * @param {Object} data the answer
+     * @returns {void}
+     */
+    applyFilterAnswer(data) {
+      if (data && data.projectName) {
+        this.filterProjectActive = true;
+        this.tasksList = data.tasks || [];
+        this.groupName = data;
+      } else {
+        this.filterProjectActive = false;
+        this.groupName = null;
+        this.tasksList = data && data.tasks || [];
+      }
+    },
+    /**
+     * @returns {Object} what a flat listener's answer must still match to be
+     *   applied: the board, the tab and the view counter
+     */
+    flatViewState() {
+      return {
+        projectId: this.project && this.project.id,
+        tab: this.taskViewTabName,
+        seq: this.groupedRefreshSeq,
+      };
+    },
+    /**
+     * @param {Object} state what flatViewState took before the request
+     * @returns {boolean} true while the view is still flat, on the same board
+     *   and tab, and no load, clear or refresh started since
+     */
+    isFlatViewCurrent(state) {
+      return !this.isGroupedView()
+        && !!this.project && state.projectId === this.project.id
+        && state.tab === this.taskViewTabName
+        && state.seq === this.groupedRefreshSeq;
     },
     onFavoriteUpdated(event) {
       const detail = event && event.detail;
@@ -418,12 +485,8 @@ export default {
         return;
       }
       const objectId = String(detail.objectId);
-      if (Array.isArray(this.tasksList[0])) {
-        const targetTasksArrayIndex = this.tasksList.findIndex(tasksArray => tasksArray.findIndex(t => String(t.id) === objectId) > -1);
-        if (targetTasksArrayIndex > -1) {
-          const updatedArray = this.tasksList[targetTasksArrayIndex].filter(t => String(t.id) !== objectId);
-          this.$set(this.tasksList, targetTasksArrayIndex, updatedArray);
-        }
+      if (this.isGroupedView()) {
+        this.refreshGroupedView();
       } else {
         this.tasksList = this.tasksList.filter(t => String(t.id) !== objectId);
       }
@@ -504,7 +567,8 @@ export default {
       const currentTab = this.taskViewTabName;
       this.tasksList = [];
       this.filterProjectActive = false;
-      this.groupName = null;      
+      this.groupName = null;
+      this.groupedRefreshSeq++;
       if (localStorage.getItem(`filterStorage${ProjectId}+${currentTab}`)) {
         const projectFilter = JSON.parse(localStorage.getItem(`filterStorage${ProjectId}+${currentTab}`));
         if (projectFilter.projectId && projectFilter.projectId === ProjectId && projectFilter.tabView && projectFilter.tabView === currentTab) {
@@ -583,24 +647,25 @@ export default {
         this.tasksFilter.groupBy = '';
         this.filterProjectActive = false;
         this.filterByStatus = true;
+        const statusSeq = ++this.groupedRefreshSeq;
         return this.$tasksService.filterTasksList(this.tasksFilter, '', '', e.filterLabels.labels, this.project.id).then(data => {
+          if (statusSeq !== this.groupedRefreshSeq) {
+            return;
+          }
           this.filterProjectActive = false;
+          this.groupName = null;
           this.filterByStatus = true;
           this.tasksList = data && data.tasks || [];
 
         }).finally(() => this.loadingTasks = false);
       } else {
         this.filterByStatus = false;
+        this.loadedLabels = e.filterLabels.labels;
+        const seq = ++this.groupedRefreshSeq;
         return this.$tasksService.filterTasksList(e.tasks, '', '', e.filterLabels.labels, this.project.id).then(data => {
-          if (data.projectName) {
-            this.filterProjectActive = true;
-            this.tasksList = data && data.tasks || [];
-            this.groupName = data;
-          } else {
-            this.filterProjectActive = false;
-            this.tasksList = data && data.tasks || [];
+          if (seq === this.groupedRefreshSeq) {
+            this.applyFilterAnswer(data);
           }
-
         })
           .finally(() => this.loadingTasks = false);
       }
@@ -701,8 +766,14 @@ export default {
         this.filterProjectActive = false;
         this.filterByStatus = true;
         this.reportAppliedFilterNumber(ProjectId, false);
+        this.loadedLabels = '';
+        const statusSeq = ++this.groupedRefreshSeq;
         this.$tasksService.filterTasksList(this.tasksFilter, '', '', '', ProjectId).then(data => {
+          if (statusSeq !== this.groupedRefreshSeq) {
+            return;
+          }
           this.filterProjectActive = false;
+          this.groupName = null;
           this.tasksList = data && data.tasks || [];
         }).finally(() => this.loadingTasks = false);
       } else {
@@ -715,17 +786,14 @@ export default {
           localStorage.removeItem('labelsStorage');
         }      
         this.reportAppliedFilterNumber(ProjectId, !!labelsToUse);
+        this.loadedLabels = labelsToUse;
+        const seq = ++this.groupedRefreshSeq;
         this.$tasksService.filterTasksList(this.tasksFilter, '', '', labelsToUse, ProjectId).then(data => {
-          this.filterByStatus = false;
-          if (data.projectName) {
-            this.filterProjectActive = true;
-            this.tasksList = data && data.tasks || [];
-            this.groupName = data;
-          } else {
-            this.filterProjectActive = false;
-            this.tasksList = data && data.tasks || [];
+          if (seq !== this.groupedRefreshSeq) {
+            return;
           }
-
+          this.filterByStatus = false;
+          this.applyFilterAnswer(data);
         }).finally(() => this.loadingTasks = false);
       }
       
@@ -760,31 +828,33 @@ export default {
         title: ''};
       this.$root.$emit('open-task-drawer', defaultTask);
     },
+    /**
+     * Refreshes the view after a card was edited: the whole view when it is
+     * grouped, the card's place otherwise.
+     * @param {Object} task the edited card
+     * @returns {void}
+     */
     updateModifiedTask(task) {
-      this.$tasksService.filterTasksList(this.tasksFilter, '', '', '', this.project.id).then(data => {
-        if (Array.isArray(data.tasks[0])) {
-          if (data.tasks.length !== this.tasksList.length) {
-            this.getTasksByProject(this.project.id, '');
-            if (this.taskViewTabName === 'gantt') {
-              this.$tasksService.getTasksByProjectId(this.project.id).then(tasks => {
-                this.allProjectTasks = tasks ? tasks : [];
-                this.$root.$emit('refresh-gantt', this.allProjectTasks);
-              });
-            }
-          } else {
-            const tasksArrayOldIndex = this.tasksList.findIndex(tasksArray => tasksArray.findIndex(t => t.id === task.id) > -1);
-            const tasksArrayNewIndex = data.tasks.findIndex(tasksArray => tasksArray.findIndex(t => t.id === task.id) > -1);
-
-            this.$set(this.tasksList, tasksArrayOldIndex, data.tasks[tasksArrayOldIndex]);
-            this.$set(this.tasksList, tasksArrayNewIndex, data.tasks[tasksArrayNewIndex]);
-          }
-        } else {
-          const taskOldIndex = this.tasksList.findIndex(t => t.id === task.id);
-          const taskNewIndex = data.tasks.findIndex(t => t.id === task.id);
-
-          this.tasksList.splice(taskOldIndex, 1);
-          this.tasksList.splice(taskNewIndex, 0, data.tasks[taskNewIndex]);
+      if (this.isGroupedView()) {
+        this.refreshGroupedView();
+        if (this.taskViewTabName === 'gantt') {
+          this.$tasksService.getTasksByProjectId(this.project.id).then(tasks => {
+            this.allProjectTasks = tasks ? tasks : [];
+            this.$root.$emit('refresh-gantt', this.allProjectTasks);
+          });
         }
+        return;
+      }
+      const flatView = this.flatViewState();
+      this.$tasksService.filterTasksList(this.tasksFilter, '', '', '', this.project.id).then(data => {
+        if (!this.isFlatViewCurrent(flatView)) {
+          return;
+        }
+        const taskOldIndex = this.tasksList.findIndex(t => t.id === task.id);
+        const taskNewIndex = data.tasks.findIndex(t => t.id === task.id);
+
+        this.tasksList.splice(taskOldIndex, 1);
+        this.tasksList.splice(taskNewIndex, 0, data.tasks[taskNewIndex]);
       });
     }
   }
