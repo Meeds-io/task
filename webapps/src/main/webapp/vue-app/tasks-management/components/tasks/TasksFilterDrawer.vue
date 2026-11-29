@@ -400,12 +400,20 @@ export default {
         projectId: this.project || 'None',
         tabView: this.taskViewTabName !== '' ? this.taskViewTabName : 'list',
       };
-      this.saveValueFilterInStorage(jsonToSave);      
+      const project = this.project;
+      const ganttTab = this.taskViewTabName === 'gantt';
       this.$root.$emit('reset-filter-task-group-sort', this.groupBy);
-      this.$emit('reset-filter-task');
-      if (this.taskViewTabName === 'gantt') {
-        this.$root.$emit('task-filter-extensions-updated', this.project);
-      }
+      // The reload reads the browser copy: it runs only once the save has
+      // written it, or removed it on a failure so that the reload reads the server's.
+      return this.saveValueFilterInStorage(jsonToSave).then(saved => {
+        if (!saved) {
+          localStorage.removeItem(this.filterStorageKey(jsonToSave));
+        }
+        this.$emit('reset-filter-task');
+        if (ganttTab) {
+          this.$root.$emit('task-filter-extensions-updated', project);
+        }
+      });
     },
     resetFields(source) {
       this.query='';
@@ -530,22 +538,41 @@ export default {
       this.saveExtensionFilters();
       this.extensionFiltersVersion++;
     },
+    /**
+     * Saves the group and sort terms on the server, then writes the browser
+     * copy of what was saved.
+     * @param {Object} value the terms, with the projectId ('None' for My tasks) and
+     *   the tabView they belong to
+     * @returns {Promise<boolean>} true once the browser copy is written,
+     *   false when the server refused or failed (no copy written)
+     */
     saveValueFilterInStorage(value) {
       localStorage.setItem('projectStorage', JSON.stringify(this.project));
-      this.$projectService.saveFilterSettings(value).then((response) => {
-        if (response) {
-          value.showCompletedTasks = this.showCompletedTasks;
-          value.favorite = this.favoritesOnly;
-          if (this.project) {
-            localStorage.setItem(`filterStorage${value.projectId}+${value.tabView}`, JSON.stringify(value));
-          } else {
-            localStorage.setItem('filterStorageNone+list', JSON.stringify(value));
-          }
+      const showCompletedTasks = this.showCompletedTasks;
+      const favoritesOnly = this.favoritesOnly;
+      return this.$projectService.saveFilterSettings(value).then((response) => {
+        if (!response) {
+          return false;
         }
+        value.showCompletedTasks = showCompletedTasks;
+        value.favorite = favoritesOnly;
+        localStorage.setItem(this.filterStorageKey(value), JSON.stringify(value));
+        return true;
       }).catch(e => {
         console.error('Error saving the tasks filter', e);
         this.$root.$emit('show-alert', {type: 'error', message: this.$t('alert.error')});
+        return false;
       });
+    },
+    /**
+     * @param {Object} value terms carrying the projectId ('None' for My tasks) and
+     *   the tabView they were saved for
+     * @returns {string} the browser key of their copy
+     */
+    filterStorageKey(value) {
+      return value.projectId && value.projectId !== 'None'
+        ? `filterStorage${value.projectId}+${value.tabView}`
+        : 'filterStorageNone+list';
     },
     statusFilterLabel(item) {
       if (this.$t(`label.status.${item.toLowerCase()}`).includes('label.status')) {
