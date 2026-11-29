@@ -397,8 +397,11 @@ public interface TaskService {
     /**
      * Searches tasks by a keyword for unified search: as
      * {@link #findTasks(TaskSearchFilter)}, plus the tasks other add-ons find
-     * for the keyword in their own data ({@code TaskSearchMatchPlugin}). Each
-     * contributor is asked once, before the search; the tasks it names are
+     * for the keyword in their own data (social {@code SearchMatchPlugin}s of
+     * the {@code task} content type, merged by social's
+     * {@code SearchMatchService}, then the deprecated
+     * {@code TaskSearchMatchPlugin}s). Each contributor is asked once, before
+     * the search; only numeric ids are kept; the tasks it names are
      * matched as well as the keyword, inside the same permissions and
      * projects, so a contributed task the user may not see is never returned.
      * The page and its count use the same contributed tasks. A contributor that

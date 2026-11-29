@@ -21,21 +21,26 @@ package org.exoplatform.task.service.impl;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.stream.LongStream;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -53,52 +58,67 @@ import org.exoplatform.task.model.TaskKeywordSearchPage;
 import org.exoplatform.task.model.TaskSearchFilter;
 import org.exoplatform.task.storage.TaskStorage;
 
-import io.meeds.task.search.model.SearchFieldMatch;
-import io.meeds.task.search.model.SearchFieldMatches;
+import io.meeds.social.search.model.SearchFieldMatch;
+import io.meeds.social.search.model.SearchFieldMatches;
+import io.meeds.social.search.model.SearchMatchRequest;
+import io.meeds.social.search.model.SearchMatches;
+import io.meeds.social.search.plugin.SearchMatchPlugin;
+import io.meeds.social.search.service.SearchMatchService;
 import io.meeds.task.search.model.TaskSearchMatchRequest;
 import io.meeds.task.search.model.TaskSearchMatches;
 import io.meeds.task.search.plugin.TaskSearchMatchPlugin;
 
 /**
  * Unified search's keyword search of tasks with contributors
- * ({@link TaskServiceImpl#searchTasksByKeyword}).
+ * ({@link TaskServiceImpl#searchTasksByKeyword}): the merge is social's
+ * {@link SearchMatchService#collect}, asked once for the {@code task} content
+ * type with the deprecated contributors wrapped as legacy ones; the host keeps
+ * only numeric ids and runs its page and count on them.
  */
 @RunWith(MockitoJUnitRunner.class)
+@SuppressWarnings({ "deprecation", "removal" })
 public class TaskKeywordSearchTest {
 
   @Mock
-  private TaskStorage     taskStorage;
+  private TaskStorage        taskStorage;
 
   @Mock
-  private DAOHandler      daoHandler;
+  private DAOHandler         daoHandler;
 
   @Mock
-  private ListenerService listenerService;
+  private ListenerService    listenerService;
 
-  private TaskServiceImpl taskService;
+  @Mock
+  private SearchMatchService searchMatchService;
+
+  private TaskServiceImpl    taskService;
 
   /**
-   * A service on a mocked storage, its contributors set per test.
+   * A service on a mocked storage and a mocked search-match service, its
+   * deprecated contributors set per test.
    */
   @Before
   public void setUp() {
     taskService = spy(new TaskServiceImpl(taskStorage, daoHandler, listenerService));
+    lenient().doReturn(searchMatchService).when(taskService).getSearchMatchService();
   }
 
   /**
-   * Each contributor is asked once per search, with the viewer, the term, the
-   * spaces, the offset plus the limit and the locale; the page and its count
-   * run on the same contributed ids, and the matches come back per task id.
-   * Mutants: the count re-asking the contributor, the ids not set before the
+   * The search-match service is asked once per search, for the {@code task}
+   * content type, with the viewer, the term, the spaces, the offset plus the
+   * limit and the locale, and the deprecated contributors as legacy ones; the
+   * page and its count run on the numeric ids it returns, and the lines come
+   * back per task id. Mutants: the count re-asking, the ids not set before the
    * find, the count run before the find (it resets the offset and limit).
    */
   @Test
-  public void testContributorAskedOnceAndPageAndCountUseItsIds() {
+  public void testCollectAskedOnceAndPageAndCountUseItsNumericIds() {
     Identity viewer = new Identity("user1");
     SearchFieldMatches line = new SearchFieldMatches("icon", "tip", List.of(new SearchFieldMatch("Account", "<mark>Northwind</mark>")), 1, "+1 more");
-    TaskSearchMatchPlugin plugin = mock(TaskSearchMatchPlugin.class);
-    when(plugin.search(any())).thenReturn(new TaskSearchMatches(List.of(7L, 8L), Map.of(7L, line)));
-    doReturn(List.of(plugin)).when(taskService).getSearchMatchPlugins();
+    TaskSearchMatchPlugin legacy = mock(TaskSearchMatchPlugin.class);
+    doReturn(List.of(new TaskSearchMatchPluginAdapter(legacy))).when(taskService).getLegacyContributors();
+    when(searchMatchService.collect(eq("task"), any(), any())).thenReturn(new SearchMatches(List.of("7", "draft-3", "8"),
+                                                                                           Map.of("7", line, "draft-3", line)));
     TaskDto task = new TaskDto();
     task.setId(7L);
     List<List<Long>> idsAtFind = new ArrayList<>();
@@ -111,13 +131,17 @@ public class TaskKeywordSearchTest {
     TaskSearchFilter filter = new TaskSearchFilter("user1", "Northwind", List.of("user1"), null, null, 10, 20);
     TaskKeywordSearchPage page = taskService.searchTasksByKeyword(filter, viewer, List.of(3L), Locale.FRENCH);
 
-    ArgumentCaptor<TaskSearchMatchRequest> request = ArgumentCaptor.forClass(TaskSearchMatchRequest.class);
-    verify(plugin, times(1)).search(request.capture());
+    ArgumentCaptor<SearchMatchRequest> request = ArgumentCaptor.forClass(SearchMatchRequest.class);
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<List<SearchMatchPlugin>> legacyContributors = ArgumentCaptor.forClass(List.class);
+    verify(searchMatchService, times(1)).collect(eq("task"), request.capture(), legacyContributors.capture());
     assertSame(viewer, request.getValue().viewer());
     assertEquals("Northwind", request.getValue().term());
     assertEquals(List.of(3L), request.getValue().spaceIds());
     assertEquals(30, request.getValue().limit());
     assertEquals(Locale.FRENCH, request.getValue().locale());
+    assertEquals(1, legacyContributors.getValue().size());
+    assertSame(legacy, ((TaskSearchMatchPluginAdapter) legacyContributors.getValue().get(0)).getPlugin());
     assertEquals(List.of(List.of(7L, 8L)), idsAtFind);
     InOrder order = inOrder(taskStorage);
     order.verify(taskStorage).findTasks(filter);
@@ -127,62 +151,28 @@ public class TaskKeywordSearchTest {
     assertEquals(5L, page.size());
     assertSame(line, page.matches().get(7L));
     assertNull(page.matches().get(8L));
+    assertEquals(1, page.matches().size());
   }
 
   /**
-   * A contributor that throws is skipped: the search answers with the other
-   * contributors, or with none. Mutant: the catch removed.
+   * Only an id {@link Long#parseLong} accepts names a task: an id the
+   * search-match grammar lets through but that is not a number is dropped.
    */
   @Test
-  public void testFailingContributorIsSkipped() {
-    TaskSearchMatchPlugin failing = mock(TaskSearchMatchPlugin.class);
-    when(failing.search(any())).thenThrow(new IllegalStateException("index down"));
-    TaskSearchMatchPlugin working = mock(TaskSearchMatchPlugin.class);
-    when(working.search(any())).thenReturn(new TaskSearchMatches(List.of(9L), Map.of()));
-
-    TaskSearchMatches merged = taskService.collectContributions(List.of(failing, working), request());
-
-    assertEquals(List.of(9L), merged.taskIds());
-    assertTrue(taskService.collectContributions(List.of(failing), request()).taskIds().isEmpty());
+  public void testNonNumericIdsAreDropped() {
+    assertEquals(Long.valueOf(12L), TaskServiceImpl.parseTaskId("12"));
+    for (String id : Arrays.asList(null, "", "abc", "draft-12", "1-2", "99999999999999999999")) {
+      assertNull(id, TaskServiceImpl.parseTaskId(id));
+    }
   }
 
   /**
-   * Answers are merged in the contributors' order: an id once, its first
-   * contributor's line kept, a null answer or id ignored, and at most
-   * {@value TaskServiceImpl#MAX_CONTRIBUTED_TASKS} ids in all. Mutants: the
-   * cap removed, the first line replaced by a later one.
+   * With no search-match service in the container, the search runs with no
+   * contributed id, and no contributor is asked.
    */
   @Test
-  public void testContributionsMergedInOrderAndCapped() {
-    SearchFieldMatches first = new SearchFieldMatches("a", "a", List.of(), 0, "");
-    SearchFieldMatches second = new SearchFieldMatches("b", "b", List.of(), 0, "");
-    TaskSearchMatchPlugin one = mock(TaskSearchMatchPlugin.class);
-    when(one.search(any())).thenReturn(new TaskSearchMatches(java.util.Arrays.asList(1L, null, 2L), Map.of(1L, first)));
-    TaskSearchMatchPlugin nothing = mock(TaskSearchMatchPlugin.class);
-    when(nothing.search(any())).thenReturn(null);
-    TaskSearchMatchPlugin two = mock(TaskSearchMatchPlugin.class);
-    when(two.search(any())).thenReturn(new TaskSearchMatches(List.of(2L, 1L, 3L), Map.of(1L, second, 3L, second)));
-
-    TaskSearchMatches merged = taskService.collectContributions(List.of(one, nothing, two), request());
-
-    assertEquals(List.of(1L, 2L, 3L), merged.taskIds());
-    assertSame(first, merged.matches().get(1L));
-    assertSame(second, merged.matches().get(3L));
-
-    TaskSearchMatchPlugin many = mock(TaskSearchMatchPlugin.class);
-    when(many.search(any())).thenReturn(new TaskSearchMatches(LongStream.rangeClosed(1, TaskServiceImpl.MAX_CONTRIBUTED_TASKS + 5L)
-                                                                        .boxed()
-                                                                        .toList(),
-                                                              Map.of()));
-    assertEquals(TaskServiceImpl.MAX_CONTRIBUTED_TASKS, taskService.collectContributions(List.of(many), request()).taskIds().size());
-  }
-
-  /**
-   * With no contributor, the search runs with no contributed id.
-   */
-  @Test
-  public void testNoContributor() {
-    doReturn(List.of()).when(taskService).getSearchMatchPlugins();
+  public void testWithoutSearchMatchServiceNoContributorIsAsked() {
+    doReturn(null).when(taskService).getSearchMatchService();
     when(taskStorage.findTasks(any(TaskSearchFilter.class))).thenReturn(List.of());
     TaskSearchFilter filter = new TaskSearchFilter("user1", "x", List.of("user1"), null, null, 0, 10);
 
@@ -190,13 +180,68 @@ public class TaskKeywordSearchTest {
 
     assertTrue(filter.getContributedIds().isEmpty());
     assertTrue(page.matches().isEmpty());
+    verify(taskService, never()).getLegacyContributors();
   }
 
   /**
-   * @return a request for the merge tests
+   * The guards kept before the collect: a blank term or user asks nothing.
    */
-  private static TaskSearchMatchRequest request() {
-    return new TaskSearchMatchRequest(new Identity("user1"), "x", List.of(), 10, Locale.ENGLISH);
+  @Test
+  public void testBlankTermOrUserAsksNothing() {
+    assertThrows(IllegalArgumentException.class,
+                 () -> taskService.searchTasksByKeyword(new TaskSearchFilter("user1", " ", List.of(), null, null, 0, 10),
+                                                        new Identity("user1"),
+                                                        null,
+                                                        Locale.ENGLISH));
+    assertThrows(IllegalArgumentException.class,
+                 () -> taskService.searchTasksByKeyword(new TaskSearchFilter(" ", "x", List.of(), null, null, 0, 10),
+                                                        new Identity("user1"),
+                                                        null,
+                                                        Locale.ENGLISH));
+    verify(searchMatchService, never()).collect(anyString(), any(), any());
+  }
+
+  /**
+   * The adapter asks the deprecated contributor with the same request and
+   * converts its answer to the social shape: task ids as strings, each line
+   * item by item, a null answer empty.
+   */
+  @Test
+  public void testAdapterConvertsTheDeprecatedContributor() {
+    TaskSearchMatchPlugin legacy = mock(TaskSearchMatchPlugin.class);
+    io.meeds.task.search.model.SearchFieldMatches oldLine =
+                                                          new io.meeds.task.search.model.SearchFieldMatches("icon",
+                                                                                                            "tip",
+                                                                                                            List.of(new io.meeds.task.search.model.SearchFieldMatch("Account",
+                                                                                                                                                                      "<mark>N</mark>")),
+                                                                                                            2,
+                                                                                                            "+2");
+    when(legacy.search(any())).thenReturn(new TaskSearchMatches(Arrays.asList(7L, null, 8L), Map.of(7L, oldLine)));
+    TaskSearchMatchPluginAdapter adapter = new TaskSearchMatchPluginAdapter(legacy);
+    Identity viewer = new Identity("user1");
+
+    SearchMatches answer = adapter.search(new SearchMatchRequest(viewer, "N", List.of(3L), 30, Locale.FRENCH));
+
+    assertEquals("task", adapter.getContentType());
+    ArgumentCaptor<TaskSearchMatchRequest> request = ArgumentCaptor.forClass(TaskSearchMatchRequest.class);
+    verify(legacy).search(request.capture());
+    assertSame(viewer, request.getValue().viewer());
+    assertEquals("N", request.getValue().term());
+    assertEquals(List.of(3L), request.getValue().spaceIds());
+    assertEquals(30, request.getValue().limit());
+    assertEquals(Locale.FRENCH, request.getValue().locale());
+    assertEquals(List.of("7", "8"), answer.ids());
+    SearchFieldMatches line = answer.matches().get("7");
+    assertEquals("icon", line.getIcon());
+    assertEquals("tip", line.getTooltip());
+    assertEquals("Account", line.getItems().get(0).getLabel());
+    assertEquals("<mark>N</mark>", line.getItems().get(0).getValueHtml());
+    assertEquals(2, line.getMore());
+    assertEquals("+2", line.getMoreLabel());
+    assertNull(answer.matches().get("8"));
+
+    when(legacy.search(any())).thenReturn(null);
+    assertSame(SearchMatches.EMPTY, adapter.search(new SearchMatchRequest(viewer, "N", List.of(), 10, Locale.ENGLISH)));
   }
 
 }

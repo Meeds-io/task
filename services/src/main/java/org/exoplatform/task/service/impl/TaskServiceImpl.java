@@ -60,9 +60,11 @@ import org.exoplatform.task.util.UserUtil;
 import org.jsoup.Jsoup;
 
 import io.meeds.task.plugin.TaskAclPlugin;
-import io.meeds.task.search.model.SearchFieldMatches;
-import io.meeds.task.search.model.TaskSearchMatchRequest;
-import io.meeds.task.search.model.TaskSearchMatches;
+import io.meeds.social.search.model.SearchFieldMatches;
+import io.meeds.social.search.model.SearchMatchRequest;
+import io.meeds.social.search.model.SearchMatches;
+import io.meeds.social.search.plugin.SearchMatchPlugin;
+import io.meeds.social.search.service.SearchMatchService;
 import io.meeds.task.search.plugin.TaskSearchMatchPlugin;
 
 import io.meeds.common.ContainerTransactional;
@@ -75,12 +77,6 @@ import static org.exoplatform.task.util.TaskUtil.*;
 
 @Singleton
 public class TaskServiceImpl implements TaskService {
-
-    /**
-     * The most tasks all contributors together add to one keyword search: the
-     * ids are written into the search request.
-     */
-    static final int MAX_CONTRIBUTED_TASKS = 1000;
 
     /** The most change log entries a task's changes come with (EXO-91902). */
     private static final int CHANGE_LOG_LIMIT = 100;
@@ -457,71 +453,78 @@ public class TaskServiceImpl implements TaskService {
       if (StringUtils.isBlank(filter.getTerm())) {
         throw new IllegalArgumentException("query parameter is mandatory");
       }
-      TaskSearchMatchRequest request = new TaskSearchMatchRequest(viewer,
-                                                                  filter.getTerm(),
-                                                                  spaceIds == null ? List.of() : List.copyOf(spaceIds),
-                                                                  Math.max(filter.getOffset(), 0)
-                                                                      + Math.max(filter.getLimit(), 0),
-                                                                  locale);
-      TaskSearchMatches contributions = collectContributions(getSearchMatchPlugins(), request);
-      filter.setContributedIds(contributions.taskIds());
-      List<TaskDto> tasks = taskStorage.findTasks(filter);
-      // the count runs last: it resets the filter's offset and limit
-      long size = taskStorage.countTasks(filter);
-      return new TaskKeywordSearchPage(tasks, size, contributions.matches());
-    }
-
-    /**
-     * Asks every contributor once for the tasks matching a keyword, and merges
-     * their answers in the contributors' order: each task id once, at most
-     * {@value #MAX_CONTRIBUTED_TASKS} in all, its first contributor's match
-     * line kept. A contributor that throws is logged and skipped.
-     *
-     * @param plugins the contributors
-     * @param request what they are asked
-     * @return the merged answer, empty when no contributor found anything
-     */
-    TaskSearchMatches collectContributions(List<TaskSearchMatchPlugin> plugins, TaskSearchMatchRequest request) {
-      if (plugins == null || plugins.isEmpty()) {
-        return TaskSearchMatches.EMPTY;
-      }
-      LinkedHashSet<Long> taskIds = new LinkedHashSet<>();
+      SearchMatchRequest request = new SearchMatchRequest(viewer,
+                                                          filter.getTerm(),
+                                                          spaceIds == null ? List.of() : List.copyOf(spaceIds),
+                                                          Math.max(filter.getOffset(), 0) + Math.max(filter.getLimit(), 0),
+                                                          locale);
+      SearchMatchService searchMatchService = getSearchMatchService();
+      SearchMatches contributions = searchMatchService == null ? SearchMatches.EMPTY
+                                                               : searchMatchService.collect(TaskSearchMatchPluginAdapter.TASK_CONTENT_TYPE,
+                                                                                            request,
+                                                                                            getLegacyContributors());
+      List<Long> taskIds = new ArrayList<>();
       Map<Long, SearchFieldMatches> matches = new HashMap<>();
-      for (TaskSearchMatchPlugin plugin : plugins) {
-        TaskSearchMatches answer;
-        try {
-          answer = plugin.search(request);
-        } catch (RuntimeException e) {
-          LOG.warn("Task search contributor {} failed, the search goes on without it: {}",
-                   plugin.getClass().getName(),
-                   e.getMessage());
-          continue;
-        }
-        if (answer == null || answer.taskIds() == null) {
-          continue;
-        }
-        for (Long taskId : answer.taskIds()) {
-          if (taskId != null && taskIds.size() < MAX_CONTRIBUTED_TASKS && taskIds.add(taskId)
-              && answer.matches() != null && answer.matches().get(taskId) != null) {
-            matches.putIfAbsent(taskId, answer.matches().get(taskId));
+      for (String id : contributions.ids()) {
+        Long taskId = parseTaskId(id);
+        if (taskId != null) {
+          taskIds.add(taskId);
+          SearchFieldMatches line = contributions.matches() == null ? null : contributions.matches().get(id);
+          if (line != null) {
+            matches.put(taskId, line);
           }
         }
       }
-      return new TaskSearchMatches(List.copyOf(taskIds), matches);
+      filter.setContributedIds(taskIds);
+      List<TaskDto> tasks = taskStorage.findTasks(filter);
+      // the count runs last: it resets the filter's offset and limit
+      long size = taskStorage.countTasks(filter);
+      return new TaskKeywordSearchPage(tasks, size, matches);
     }
 
     /**
-     * The task search contributors, looked up by type at each search: an
-     * add-on's Spring {@code @Service} is registered in the portal container
-     * by the Kernel-Spring bridge, whatever its add-on's boot order.
+     * A contributed id as a task id: tasks are numbered, so an id that is not a
+     * number names no task and is dropped.
      *
-     * @return the contributors, empty when none
+     * @param id the contributed id
+     * @return the task id, or null
      */
-    List<TaskSearchMatchPlugin> getSearchMatchPlugins() {
+    static Long parseTaskId(String id) {
+      try {
+        return id == null ? null : Long.parseLong(id);
+      } catch (NumberFormatException e) {
+        return null;
+      }
+    }
+
+    /**
+     * Social's search-match service, which merges the task search
+     * contributors, looked up in the current container at each search.
+     *
+     * @return the service, or null when the container holds none
+     */
+    SearchMatchService getSearchMatchService() {
+      ExoContainer container = ExoContainerContext.getCurrentContainer();
+      return container == null ? null : container.getComponentInstanceOfType(SearchMatchService.class);
+    }
+
+    /**
+     * The deprecated task search contributors, looked up by type at each search
+     * and each wrapped as a social {@link SearchMatchPlugin}, so that the
+     * search-match service merges them after the new contributors while the
+     * deprecation window lasts.
+     *
+     * @return the wrapped contributors, empty when none
+     */
+    @SuppressWarnings({ "deprecation", "removal" })
+    List<SearchMatchPlugin> getLegacyContributors() {
       ExoContainer container = ExoContainerContext.getCurrentContainer();
       List<TaskSearchMatchPlugin> plugins = container == null ? null
                                                               : container.getComponentInstancesOfType(TaskSearchMatchPlugin.class);
-      return plugins == null ? List.of() : plugins;
+      if (plugins == null || plugins.isEmpty()) {
+        return List.of();
+      }
+      return plugins.stream().filter(Objects::nonNull).<SearchMatchPlugin> map(TaskSearchMatchPluginAdapter::new).toList();
     }
 
     @Override

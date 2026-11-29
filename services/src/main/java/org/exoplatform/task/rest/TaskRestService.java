@@ -49,7 +49,7 @@ import org.exoplatform.task.model.TaskListFilter;
 import org.exoplatform.task.model.TaskKeywordSearchPage;
 import org.exoplatform.task.model.TaskSearchFilter;
 
-import io.meeds.task.search.model.SearchFieldMatches;
+import io.meeds.social.search.model.SearchFieldMatches;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
