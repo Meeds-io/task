@@ -49,10 +49,11 @@
     <div v-if="filterProjectActive && groupName && groupName.projectName" class="px-0 ">
       <div 
         v-for="(projectItem,i) in groupName.projectName" 
-        :key="projectItem.name" 
+        :key="groupItemKey(projectItem)" 
+        :class="isExtensionGroup(projectItem) && 'tasksExtensionGroup'"
         class="pt-5">
         <div
-          v-if=" projectItem.value && projectItem.value.displayName && projectItem.name!==''"
+          v-if="!isExtensionGroup(projectItem) && projectItem.value && projectItem.value.displayName && projectItem.name!==''"
           class="d-flex align-center mr-3 assigneeFilter pointer">
           <a
             class="toggle-collapse-group"
@@ -108,11 +109,11 @@
               style="display: none">
             </i>
           </a>
-          <div v-if="projectItem.name==='Unassigned' || projectItem.name===''" class="defaultAvatar">
+          <div v-if="!isExtensionGroup(projectItem) && (projectItem.name==='Unassigned' || projectItem.name==='')" class="defaultAvatar">
             <img :src="defaultAvatar">
           </div>
 
-          <span class="nameGroup">{{ $t(getNameGroup(projectItem.name)) }}</span>
+          <span :class="isExtensionGroup(projectItem) && 'tasksExtensionGroupHeader'" class="nameGroup">{{ groupHeader(projectItem) }}</span>
           <span class="amount-item">({{ tasksList[i] && tasksList[i].length || 0 }})</span>
           <hr
             role="separator"
@@ -234,6 +235,8 @@ export default {
       groupedRefreshSeq: 0,
       // The labels the grouped view was loaded with, which its refresh sends again
       loadedLabels: '',
+      // The groupBy of the request whose answer the groups on screen come from
+      loadedGroupBy: '',
       taskViewTabName: 'board',
       deleteConfirmMessage: null,
       statusList: [],
@@ -428,6 +431,7 @@ export default {
       const tab = this.taskViewTabName;
       const generation = this.filterReadGeneration;
       const seq = ++this.groupedRefreshSeq;
+      const groupBy = this.tasksFilter && this.tasksFilter.groupBy;
       return this.$tasksService.filterTasksList(this.tasksFilter, '', '', this.loadedLabels, projectId).then(data => {
         if (seq !== this.groupedRefreshSeq
             || generation !== this.filterReadGeneration
@@ -435,23 +439,27 @@ export default {
             || tab !== this.taskViewTabName) {
           return;
         }
-        this.applyFilterAnswer(data);
+        this.applyFilterAnswer(data, groupBy);
       }).catch(e => console.error('Error refreshing the grouped tasks', e));
     },
     /**
      * Shows an answer of the filter endpoint: its groups when it is grouped,
      * its list otherwise.
      * @param {Object} data the answer
+     * @param {string} groupBy the groupBy its request was sent with, which
+     *   tells how its groups are rendered
      * @returns {void}
      */
-    applyFilterAnswer(data) {
+    applyFilterAnswer(data, groupBy) {
       if (data && data.projectName) {
         this.filterProjectActive = true;
         this.tasksList = data.tasks || [];
+        this.loadedGroupBy = groupBy || '';
         this.groupName = data;
       } else {
         this.filterProjectActive = false;
         this.groupName = null;
+        this.loadedGroupBy = '';
         this.tasksList = data && data.tasks || [];
       }
     },
@@ -662,13 +670,45 @@ export default {
         this.filterByStatus = false;
         this.loadedLabels = e.filterLabels.labels;
         const seq = ++this.groupedRefreshSeq;
+        const groupBy = e.tasks && e.tasks.groupBy;
         return this.$tasksService.filterTasksList(e.tasks, '', '', e.filterLabels.labels, this.project.id).then(data => {
           if (seq === this.groupedRefreshSeq) {
-            this.applyFilterAnswer(data);
+            this.applyFilterAnswer(data, groupBy);
           }
         })
           .finally(() => this.loadingTasks = false);
       }
+    },
+    /**
+     * @param {Object} group a group key of a grouped answer
+     * @returns {boolean} true for a group of a contributed grouping: the
+     *   groups on screen were loaded by a contributed key, and the group is
+     *   told by its value, never by its name
+     */
+    isExtensionGroup(group) {
+      return String(this.loadedGroupBy || '').startsWith('ext:')
+        && typeof (group && group.value) === 'string' && group.value.startsWith('ext:');
+    },
+    /**
+     * @param {Object} group a group key of a grouped answer
+     * @returns {string} the loop key: a contributed group's value, unique
+     *   even when two groups share a label
+     */
+    groupItemKey(group) {
+      return this.isExtensionGroup(group) ? group.value : group.name;
+    },
+    /**
+     * @param {Object} group a group key of a grouped answer
+     * @returns {string} the header: « No value » for a contributed grouping's
+     *   empty group, a contributed group's label verbatim, a built-in group's
+     *   label otherwise
+     */
+    groupHeader(group) {
+      if (!this.isExtensionGroup(group)) {
+        return this.$t(this.getNameGroup(group.name));
+      }
+      // « No value » is told by its value; its name is that same message key
+      return group.value === 'ext:none' ? this.$t('label.task.group.noValue') : group.name;
     },
     getNameGroup(name){
       if (name==='Unassigned' || name===''){
@@ -788,12 +828,13 @@ export default {
         this.reportAppliedFilterNumber(ProjectId, !!labelsToUse);
         this.loadedLabels = labelsToUse;
         const seq = ++this.groupedRefreshSeq;
+        const groupBy = this.tasksFilter && this.tasksFilter.groupBy;
         this.$tasksService.filterTasksList(this.tasksFilter, '', '', labelsToUse, ProjectId).then(data => {
           if (seq !== this.groupedRefreshSeq) {
             return;
           }
           this.filterByStatus = false;
-          this.applyFilterAnswer(data);
+          this.applyFilterAnswer(data, groupBy);
         }).finally(() => this.loadingTasks = false);
       }
       
