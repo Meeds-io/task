@@ -23,7 +23,7 @@ import java.util.Map;
 
 import org.exoplatform.task.dto.TaskDto;
 
-import io.meeds.task.search.model.SearchFieldMatches;
+import io.meeds.social.search.model.SearchFieldMatches;
 
 /**
  * A page of a keyword search of tasks for unified search.
