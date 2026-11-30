@@ -63,7 +63,7 @@
     {
       "name": "list_project_statuses",
       "title": "List Task Project statuses",
-      "description": "List available project statuses (AKA Dashboard UI columns). To move a task, use the column the user named: when none of these has that name, list them to the user and ask which one is meant; never choose one for them. When several have that name, tell them apart by their place on the board (their order and the column before each) and ask which one is meant.",
+      "description": "List available project statuses (AKA Dashboard UI columns), each with its stored name and its label, the name the board shows the user: a column has the name the user gave when its label or its name is that name, and two columns may show the same label under different names (« In Progress »). To move a task, use the column the user named: when none of these has that name, list them to the user and ask which one is meant; never choose one for them. When several have that name, tell them apart by their place on the board (their order and the column before each) and ask which one is meant.",
       "input_schema": {
         "type": "object",
         "properties": {

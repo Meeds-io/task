@@ -135,7 +135,8 @@
       "name": "list_project_statuses",
       "replaced_definitions": [
         "4c33ca567c211b9a43579f66fd913ef6219c0a82c6e2030bdb536f5e4f706d64",
-        "66c9b22178964f9c73e8db0cac48d6fc45d9ea3697954e80837cb1c4d11dfa89"
+        "66c9b22178964f9c73e8db0cac48d6fc45d9ea3697954e80837cb1c4d11dfa89",
+        "7feaab0ce1eddb89eb39bf1de4aeadd0cdd45ae8253b1b4403fa946e4768c7e7"
       ]
     }
   ]

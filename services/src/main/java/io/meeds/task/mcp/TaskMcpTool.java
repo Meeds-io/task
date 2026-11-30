@@ -2610,20 +2610,14 @@ public class TaskMcpTool implements McpToolPlugin {
     }
   }
 
-  private List<ProjectStatus> getProjectStatuses(Long projectId) {
-    List<StatusDto> statuses = statusService.getStatuses(projectId);
-    return CollectionUtils.isEmpty(statuses) ? Collections.emptyList() :
-                                             statuses.stream()
-                                                     .map(this::toProjectStatusModel)
-                                                     .toList();
-  }
-
   /**
-   * @param status a status, possibly null
-   * @return its model, null for none
+   * @param projectId a board's id
+   * @return the models of the board's statuses, each with its stored name and
+   *         its label in the user's language as the board shows it; empty
+   *         when it has none
    */
-  private ProjectStatus toProjectStatusModel(StatusDto status) {
-    return TaskStatusResolver.toProjectStatus(status);
+  private List<ProjectStatus> getProjectStatuses(Long projectId) {
+    return statusResolver.projectStatuses(projectId, getCurrentUserLocale());
   }
 
   /**

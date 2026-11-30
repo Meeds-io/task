@@ -153,7 +153,7 @@ class TaskStatusResolver {
     StatusDto status = byName ? findStatusByName(task, statusName, locale) : statusService.getStatus(statusId);
     if (status == null || status.getProject() == null || status.getProject().getId() != projectId(task)) {
       throw new ObjectNotFoundException(TaskMcpTool.MSG_STATUS_NOT_FOUND.formatted(statusId,
-                                                                                    JsonUtils.toJsonString(projectStatuses(projectId(task))))
+                                                                                    JsonUtils.toJsonString(projectStatuses(projectId(task), locale)))
           + System.lineSeparator() + MSG_ASK_WHICH_COLUMN);
     }
     return new TaskStatusMove(task, status);
@@ -213,14 +213,17 @@ class TaskStatusResolver {
 
   /**
    * @param status a status, possibly null
-   * @return its model, with its id, name and column position; null for none
+   * @param locale the user's language, for the label of a default status
+   * @return its model, with its id, name, label as the board shows it and
+   *         column position; null for none
    */
-  static ProjectStatus toProjectStatus(StatusDto status) {
+  private ProjectStatus toProjectStatus(StatusDto status, Locale locale) {
     if (status == null) {
       return null;
     }
     return new ProjectStatus(status.getId(),
                              status.getName(),
+                             statusLabel(status.getName(), locale),
                              status.getRank() == null ? 0 : status.getRank());
   }
 
@@ -286,13 +289,15 @@ class TaskStatusResolver {
 
   /**
    * @param projectId a board's id
-   * @return the models of the board's statuses, empty when it has none
+   * @param locale the user's language, for the labels of the default statuses
+   * @return the models of the board's statuses, each with its label as the
+   *         board shows it; empty when it has none
    */
-  private List<ProjectStatus> projectStatuses(long projectId) {
+  List<ProjectStatus> projectStatuses(long projectId, Locale locale) {
     List<StatusDto> statuses = statusService.getStatuses(projectId);
     return CollectionUtils.isEmpty(statuses) ? Collections.emptyList() :
                                              statuses.stream()
-                                                     .map(TaskStatusResolver::toProjectStatus)
+                                                     .map(status -> toProjectStatus(status, locale))
                                                      .toList();
   }
 

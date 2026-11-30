@@ -63,7 +63,7 @@ public class TaskToolDefinitionUpgradesTest {
                                                                             Map.entry("list_task_comments_by_id", 4),
                                                                             Map.entry("update_task_description", 3),
                                                                             Map.entry("update_task_status", 4),
-                                                                            Map.entry("list_project_statuses", 2));
+                                                                            Map.entry("list_project_statuses", 3));
 
   /**
    * The definitions of the move and the column listing feature/rtd shipped
@@ -86,6 +86,15 @@ public class TaskToolDefinitionUpgradesTest {
                                                                            "439d5a7b1648d53049839da2cb55252cd09e0ea311df867caa24362826286950",
                                                                            "list_project_statuses",
                                                                            "66c9b22178964f9c73e8db0cac48d6fc45d9ea3697954e80837cb1c4d11dfa89");
+
+  /**
+   * The definition of the column listing EXO-95690 first shipped, before each
+   * column carried its label as the board shows it, the one the integration
+   * rig of 30 November evening stored.
+   */
+  private static final Map<String, String>  DEFINITIONS_BEFORE_95690_LABELS =
+                                                                    Map.of("list_project_statuses",
+                                                                           "7feaab0ce1eddb89eb39bf1de4aeadd0cdd45ae8253b1b4403fa946e4768c7e7");
 
   /**
    * The definitions feature/rtd shipped before EXO-94250, which the
@@ -289,7 +298,8 @@ public class TaskToolDefinitionUpgradesTest {
                                                 DEFINITIONS_BEFORE_95049,
                                                 DEFINITIONS_BEFORE_CONTENT_LINKS,
                                                 DEFINITIONS_BEFORE_95105,
-                                                DEFINITIONS_BEFORE_95690)) {
+                                                DEFINITIONS_BEFORE_95690,
+                                                DEFINITIONS_BEFORE_95690_LABELS)) {
         if (pinned.containsKey(name)) {
           assertTrue(name, digests.contains(pinned.get(name)));
         }
@@ -361,6 +371,28 @@ public class TaskToolDefinitionUpgradesTest {
         + "then pass the status_id of the one the user picks."));
     String listing = descriptions.get("list_project_statuses");
     assertTrue(listing, listing.contains("When several have that name, tell them apart by their place on the board"));
+  }
+
+  /**
+   * A column's name is the one the board shows (EXO-95690): the listing says
+   * each column carries its label, that the user's name matches a label or a
+   * stored name, and that two columns may show one label under different
+   * names, so two « In Progress » columns stored as InProgress and
+   * RequestInProgress are seen as sharing a name. Mutant: the clause dropped.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aColumnsNameIsTheLabelTheBoardShows() throws Exception { // NOSONAR
+    Map<String, String> descriptions = new HashMap<>();
+    for (JsonNode tool : read("ai-tool-definitions.json").path("tools")) {
+      descriptions.put(tool.path("name").asString(), tool.path("description").asString());
+    }
+
+    String listing = descriptions.get("list_project_statuses");
+    assertTrue(listing, listing.contains("each with its stored name and its label, the name the board shows the user: "
+        + "a column has the name the user gave when its label or its name is that name, "
+        + "and two columns may show the same label under different names"));
   }
 
   /**

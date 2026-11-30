@@ -550,6 +550,40 @@ public class TaskMcpToolTest {
     assertEquals(2, statuses.get(0).getColumnPosition());
   }
 
+  /**
+   * Each listed column carries its label as the board shows it (EXO-95690):
+   * two default statuses stored as InProgress and RequestInProgress both show
+   * « In Progress », so the model sees two columns sharing that name, while
+   * the stored name stays for the readers that label it themselves; a column
+   * with no label shows its name. Mutants: the label left null; the stored
+   * name replaced by the label.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listedColumnsCarryTheLabelTheBoardShows() throws Exception { // NOSONAR
+    ResourceBundle bundle = new ListResourceBundle() {
+      @Override
+      protected Object[][] getContents() {
+        return new Object[][] { { "tasks.status.InProgress", "In Progress" },
+            { "tasks.status.RequestInProgress", "In Progress" } };
+      }
+    };
+    when(resourceBundleService.getResourceBundle(anyString(), any(Locale.class))).thenReturn(bundle);
+    ProjectDto project = mock(ProjectDto.class);
+    when(projectService.getProject(PROJECT_ID)).thenReturn(project);
+    when(project.canView(currentIdentity)).thenReturn(true);
+    StatusDto inProgress = boardStatus(611L, "InProgress", project);
+    StatusDto requestInProgress = boardStatus(699L, "RequestInProgress", project);
+    StatusDto review = boardStatus(700L, "Review", project);
+    when(statusService.getStatuses(PROJECT_ID)).thenReturn(List.of(inProgress, requestInProgress, review));
+
+    List<ProjectStatus> statuses = tool.listProjectStatuses(PROJECT_ID);
+
+    assertEquals(List.of("InProgress", "RequestInProgress", "Review"), statuses.stream().map(ProjectStatus::getName).toList());
+    assertEquals(List.of("In Progress", "In Progress", "Review"), statuses.stream().map(ProjectStatus::getLabel).toList());
+  }
+
   @Test
   public void createProjectLabelWhenLabelAlreadyExistsShouldReturnExistingLabel() throws Exception {// NOSONAR
     ProjectDto project = mock(ProjectDto.class);
