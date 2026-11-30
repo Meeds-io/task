@@ -31,7 +31,7 @@ import org.exoplatform.task.model.CommentModel;
 import org.exoplatform.task.model.User;
 import org.exoplatform.task.util.UserUtil;
 
-import io.meeds.task.search.model.SearchFieldMatches;
+import io.meeds.social.search.model.SearchFieldMatches;
 
 @Data
 public class TaskEntity {
