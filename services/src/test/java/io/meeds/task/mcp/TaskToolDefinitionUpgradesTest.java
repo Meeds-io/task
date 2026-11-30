@@ -53,26 +53,28 @@ public class TaskToolDefinitionUpgradesTest {
   private static final JsonMapper          MAPPER                   = JsonMapper.builder().build();
 
   /** How many earlier definitions of each changed tool the history of every ref holds. */
-  private static final Map<String, Integer> EARLIER_DEFINITIONS      = Map.of("list_tasks",
-                                                                            39,
-                                                                            "list_assigned_tasks",
-                                                                            15,
-                                                                            "list_projects",
-                                                                            7,
-                                                                            "list_project_activity_since",
-                                                                            1,
-                                                                            "search_tasks",
-                                                                            4,
-                                                                            "get_project_statistics",
-                                                                            1,
-                                                                            "get_task_by_id",
-                                                                            3,
-                                                                            "list_task_comments_by_id",
-                                                                            4,
-                                                                            "update_task_description",
-                                                                            3,
-                                                                            "update_task_status",
-                                                                            2);
+  private static final Map<String, Integer> EARLIER_DEFINITIONS      = Map.ofEntries(Map.entry("list_tasks", 39),
+                                                                            Map.entry("list_assigned_tasks", 15),
+                                                                            Map.entry("list_projects", 7),
+                                                                            Map.entry("list_project_activity_since", 1),
+                                                                            Map.entry("search_tasks", 4),
+                                                                            Map.entry("get_project_statistics", 1),
+                                                                            Map.entry("get_task_by_id", 3),
+                                                                            Map.entry("list_task_comments_by_id", 4),
+                                                                            Map.entry("update_task_description", 3),
+                                                                            Map.entry("update_task_status", 3),
+                                                                            Map.entry("list_project_statuses", 1));
+
+  /**
+   * The definitions of the move and the column listing feature/rtd shipped
+   * before the rule that a move never takes a column the user didn't name
+   * (EXO-95105), the ones the integration rig of 29 November stored.
+   */
+  private static final Map<String, String>  DEFINITIONS_BEFORE_95105 =
+                                                                    Map.of("update_task_status",
+                                                                           "17de810a0882979e0e4579eae3b04e0d511bfab31043a7a1f04be2e583c9fe2a",
+                                                                           "list_project_statuses",
+                                                                           "4c33ca567c211b9a43579f66fd913ef6219c0a82c6e2030bdb536f5e4f706d64");
 
   /**
    * The definitions feature/rtd shipped before EXO-94250, which the
@@ -274,7 +276,8 @@ public class TaskToolDefinitionUpgradesTest {
                                                 DEFINITIONS_OF_94747_INTEGRATION,
                                                 DEFINITIONS_OF_94516_BRANCH,
                                                 DEFINITIONS_BEFORE_95049,
-                                                DEFINITIONS_BEFORE_CONTENT_LINKS)) {
+                                                DEFINITIONS_BEFORE_CONTENT_LINKS,
+                                                DEFINITIONS_BEFORE_95105)) {
         if (pinned.containsKey(name)) {
           assertTrue(name, digests.contains(pinned.get(name)));
         }
@@ -300,6 +303,30 @@ public class TaskToolDefinitionUpgradesTest {
 
     assertEquals(digest(description, schema), digest(description, reordered));
     assertFalse(digest(description, schema).equals(digest(description + ".", schema)));
+  }
+
+  /**
+   * A move never takes a column the user didn't name (EXO-95105): the
+   * definitions of the move and of the column listing both say to ask the
+   * user which column is meant, and the listing's clause is scoped to a move,
+   * so creating a task or reading a board is not steered by it. Mutants: the
+   * clause dropped from either description; the listing's clause unscoped.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aMoveNeverTakesAColumnTheUserDidNotName() throws Exception { // NOSONAR
+    Map<String, String> descriptions = new HashMap<>();
+    for (JsonNode tool : read("ai-tool-definitions.json").path("tools")) {
+      descriptions.put(tool.path("name").asString(), tool.path("description").asString());
+    }
+
+    String move = descriptions.get("update_task_status");
+    assertTrue(move, move.contains("Never choose a column the user didn't name"));
+    assertTrue(move, move.contains("list the board's columns and ask the user which one is meant"));
+    String listing = descriptions.get("list_project_statuses");
+    assertTrue(listing, listing.contains("To move a task, use the column the user named: when none of these has that name, "
+        + "list them to the user and ask which one is meant; never choose one for them."));
   }
 
   /**
