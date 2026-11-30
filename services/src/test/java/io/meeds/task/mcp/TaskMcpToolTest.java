@@ -777,6 +777,7 @@ public class TaskMcpToolTest {
     ObjectNotFoundException unknown = assertThrows(ObjectNotFoundException.class,
                                                    () -> tool.updateTaskStatus(TASK_ID, null, "Doing"));
     assertTrue(unknown.getMessage(), unknown.getMessage().contains("\"To Do\", \"In Progress\", \"Validation régie\""));
+    assertTrue(unknown.getMessage(), unknown.getMessage().endsWith(". Ask the user which one is meant; never choose one for them."));
     verify(taskService, times(3)).updateTask(task);
     assertThrows(IllegalArgumentException.class, () -> tool.updateTaskStatus(TASK_ID, 2L, "In Progress"));
     assertThrows(IllegalArgumentException.class, () -> tool.updateTaskStatus(TASK_ID, null, " "));
