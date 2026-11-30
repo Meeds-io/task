@@ -64,7 +64,7 @@
     {
       "name": "list_project_statuses",
       "title": "List Task Project statuses",
-      "description": "List available project statuses (AKA Dashboard UI columns).",
+      "description": "List available project statuses (AKA Dashboard UI columns). To move a task, use the column the user named: when none of these has that name, list them to the user and ask which one is meant; never choose one for them.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -502,7 +502,7 @@
     {
       "name": "update_task_status",
       "title": "Update a Task status",
-      "description": "Update the status (AKA Dashboard UI column) of a task: give the column as status_name, the column the user named, in their words, or as status_id, one of the two. A name no column of the board has is refused with the board's column names: tell the user so, and never pick a column for them.",
+      "description": "Update the status (AKA Dashboard UI column) of a task: give the column as status_name, the column the user named, in their words, or as status_id, one of the two. Never choose a column the user didn't name: when the board has no column of that name, don't call this tool; list the board's columns and ask the user which one is meant.",
       "input_schema": {
         "type": "object",
         "properties": {
