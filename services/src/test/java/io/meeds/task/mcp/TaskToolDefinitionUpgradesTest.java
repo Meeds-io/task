@@ -62,8 +62,8 @@ public class TaskToolDefinitionUpgradesTest {
                                                                             Map.entry("get_task_by_id", 3),
                                                                             Map.entry("list_task_comments_by_id", 4),
                                                                             Map.entry("update_task_description", 3),
-                                                                            Map.entry("update_task_status", 3),
-                                                                            Map.entry("list_project_statuses", 1));
+                                                                            Map.entry("update_task_status", 4),
+                                                                            Map.entry("list_project_statuses", 2));
 
   /**
    * The definitions of the move and the column listing feature/rtd shipped
@@ -75,6 +75,17 @@ public class TaskToolDefinitionUpgradesTest {
                                                                            "17de810a0882979e0e4579eae3b04e0d511bfab31043a7a1f04be2e583c9fe2a",
                                                                            "list_project_statuses",
                                                                            "4c33ca567c211b9a43579f66fd913ef6219c0a82c6e2030bdb536f5e4f706d64");
+
+  /**
+   * The definitions of the move and the column listing of EXO-95105's head,
+   * before they say how to ask between columns sharing a name (EXO-95690),
+   * the ones the integration rig of 30 November stored.
+   */
+  private static final Map<String, String>  DEFINITIONS_BEFORE_95690 =
+                                                                    Map.of("update_task_status",
+                                                                           "439d5a7b1648d53049839da2cb55252cd09e0ea311df867caa24362826286950",
+                                                                           "list_project_statuses",
+                                                                           "66c9b22178964f9c73e8db0cac48d6fc45d9ea3697954e80837cb1c4d11dfa89");
 
   /**
    * The definitions feature/rtd shipped before EXO-94250, which the
@@ -277,7 +288,8 @@ public class TaskToolDefinitionUpgradesTest {
                                                 DEFINITIONS_OF_94516_BRANCH,
                                                 DEFINITIONS_BEFORE_95049,
                                                 DEFINITIONS_BEFORE_CONTENT_LINKS,
-                                                DEFINITIONS_BEFORE_95105)) {
+                                                DEFINITIONS_BEFORE_95105,
+                                                DEFINITIONS_BEFORE_95690)) {
         if (pinned.containsKey(name)) {
           assertTrue(name, digests.contains(pinned.get(name)));
         }
@@ -327,6 +339,28 @@ public class TaskToolDefinitionUpgradesTest {
     String listing = descriptions.get("list_project_statuses");
     assertTrue(listing, listing.contains("To move a task, use the column the user named: when none of these has that name, "
         + "list them to the user and ask which one is meant; never choose one for them."));
+  }
+
+  /**
+   * Columns sharing a name are told apart by their place (EXO-95690): the
+   * move says to ask the user which one, by their place, and then to pass
+   * the picked one's id; the listing says to tell them apart by their order.
+   * Mutants: either clause dropped.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void columnsSharingANameAreToldApartByTheirPlace() throws Exception { // NOSONAR
+    Map<String, String> descriptions = new HashMap<>();
+    for (JsonNode tool : read("ai-tool-definitions.json").path("tools")) {
+      descriptions.put(tool.path("name").asString(), tool.path("description").asString());
+    }
+
+    String move = descriptions.get("update_task_status");
+    assertTrue(move, move.contains("When several columns have that name, ask the user which one, telling them apart by their place on the board, "
+        + "then pass the status_id of the one the user picks."));
+    String listing = descriptions.get("list_project_statuses");
+    assertTrue(listing, listing.contains("When several have that name, tell them apart by their place on the board"));
   }
 
   /**

@@ -786,8 +786,10 @@ public class TaskMcpToolTest {
     when(statusService.getStatuses(PROJECT_ID)).thenReturn(List.of(inProgress, requestInProgress));
     IllegalArgumentException ambiguous = assertThrows(IllegalArgumentException.class,
                                                       () -> tool.updateTaskStatus(TASK_ID, null, "In Progress"));
-    String compact = ambiguous.getMessage().replaceAll("\\s", "");
-    assertTrue(ambiguous.getMessage(), compact.contains("\"status_id\":2") && compact.contains("\"status_id\":4"));
+    assertTrue(ambiguous.getMessage(),
+               ambiguous.getMessage().contains("- \"In Progress\" (column 1 of 2, before \"In Progress\"): status_id 2"));
+    assertTrue(ambiguous.getMessage(),
+               ambiguous.getMessage().contains("- \"In Progress\" (column 2 of 2, after \"In Progress\"): status_id 4"));
 
     when(task.getStatus()).thenReturn(null);
     assertThrows(ObjectNotFoundException.class, () -> tool.updateTaskStatus(TASK_ID, null, "To Do"));

@@ -127,13 +127,15 @@
       "replaced_definitions": [
         "73e948631492f90b34a2c322cebdf1376dd605e44752272b5fa09a5a42117cc7",
         "5491f8fc68329c237ef12f7526307e4599e392d22fcf4380d46fdb8c44f84ce5",
-        "17de810a0882979e0e4579eae3b04e0d511bfab31043a7a1f04be2e583c9fe2a"
+        "17de810a0882979e0e4579eae3b04e0d511bfab31043a7a1f04be2e583c9fe2a",
+        "439d5a7b1648d53049839da2cb55252cd09e0ea311df867caa24362826286950"
       ]
     },
     {
       "name": "list_project_statuses",
       "replaced_definitions": [
-        "4c33ca567c211b9a43579f66fd913ef6219c0a82c6e2030bdb536f5e4f706d64"
+        "4c33ca567c211b9a43579f66fd913ef6219c0a82c6e2030bdb536f5e4f706d64",
+        "66c9b22178964f9c73e8db0cac48d6fc45d9ea3697954e80837cb1c4d11dfa89"
       ]
     }
   ]
