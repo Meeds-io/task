@@ -129,6 +129,7 @@ import io.meeds.task.mcp.model.TaskGroupCountModel;
 import io.meeds.task.mcp.model.TaskModel;
 import io.meeds.task.mcp.model.TaskSearchCollectionModel;
 import io.meeds.task.mcp.model.TaskSearchResultModel;
+import io.meeds.task.mcp.model.TaskStatusMove;
 import io.meeds.task.mcp.model.TaskWithChangeLogModel;
 import io.meeds.task.mcp.model.TaskWithChangesModel;
 import io.meeds.task.mcp.model.TaskChange;
@@ -210,7 +211,8 @@ public class TaskMcpTool implements McpToolPlugin {
   /** The page size list_project_activity_since reads the tasks by. */
   private static final int              ACTIVITY_PAGE_SIZE              = 10;
 
-  private static final String           MSG_TASK_NOT_EDITABLE           =
+  /** The refusal of a task the user can't edit. */
+  static final String                   MSG_TASK_NOT_EDITABLE           =
                                                               "Task with identifier '%s' is not editable for user '%s'";
 
   private static final String           MSG_NOT_SCOPE_SPACE_MEMBER      =
@@ -222,7 +224,8 @@ public class TaskMcpTool implements McpToolPlugin {
   private static final String           MSG_TASK_NOT_ACCESSIBLE         =
                                                                 "Task with identifier '%s' is not accessible for user '%s'";
 
-  private static final String           MSG_TASK_NOT_FOUND              = "Task with identifier '%s' is not found";
+  /** The refusal of a task that doesn't exist. */
+  static final String                   MSG_TASK_NOT_FOUND              = "Task with identifier '%s' is not found";
 
   private static final String           MSG_SEARCH_NO_WORD              =
                                                            "A text with a word to search is mandatory: numbers are not searched, a task id goes to get_task_by_id";
@@ -253,20 +256,9 @@ public class TaskMcpTool implements McpToolPlugin {
   private static final String           MSG_LABEL_NOT_FOUND             =
                                                             "Label with identifier '%s' is not found. Available project labels are:%n```json%n%s%n```";
 
-  private static final String           MSG_STATUS_NOT_FOUND            =
+  /** The refusal of a status that is not one of the task's board. */
+  static final String                   MSG_STATUS_NOT_FOUND            =
                                                              "Status with identifier '%s' is not found. Available project statuses are:%n```json%n%s%n```";
-
-  private static final String           MSG_STATUS_ID_OR_NAME           =
-                                                              "Give the target column of the task as status_id or as status_name, one of the two";
-
-  private static final String           MSG_TASK_ON_NO_BOARD            =
-                                                             "Task '%s' is on no board, so it has no column to move to";
-
-  private static final String           MSG_STATUS_NAME_NOT_FOUND       =
-                                                                  "No column of the task's board is named \"%s\": its columns are \"%s\"";
-
-  private static final String           MSG_STATUS_NAME_AMBIGUOUS       =
-                                                                  "Several columns of the task's board are named \"%s\": pass the status_id of the one meant:%n```json%n%s%n```";
 
   private static final String           MSG_TASK_PROJECT_NOT_ACCESSIBLE =
                                                                         "Task project with identifier '%s' is not accessible for the user '%s'";
@@ -359,6 +351,8 @@ public class TaskMcpTool implements McpToolPlugin {
 
   private final TaskSpaceScopeResolver  spaceScopeResolver;
 
+  private final TaskStatusResolver      statusResolver;
+
   /**
    * @param projectService reads and lists the projects
    * @param statusService reads and creates the statuses of a project
@@ -398,6 +392,7 @@ public class TaskMcpTool implements McpToolPlugin {
     this.identityManager = identityManager;
     this.userAcl = userAcl;
     this.permanentLinkService = permanentLinkService;
+    this.statusResolver = new TaskStatusResolver(taskService, statusService, userAcl, resourceBundleService);
   }
 
   /**
@@ -1719,75 +1714,10 @@ public class TaskMcpTool implements McpToolPlugin {
   @SneakyThrows
   public void updateTaskStatus(Long taskId, Long statusId, String statusName) throws IllegalAccessException,
                                                                               ObjectNotFoundException {
-    boolean byName = StringUtils.isNotBlank(statusName);
-    if (byName == (statusId != null)) {
-      throw new IllegalArgumentException(MSG_STATUS_ID_OR_NAME);
-    }
-    TaskDto task = getTask(taskId);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
-    }
-    StatusDto status = byName ? findStatusByName(task, statusName) : statusService.getStatus(statusId);
-    if (status == null || status.getProject().getId() != getProjectId(task)) {
-      throw new ObjectNotFoundException(MSG_STATUS_NOT_FOUND.formatted(statusId,
-                                                                       JsonUtils.toJsonString(getProjectStatuses(getProjectId(task)))));
-    }
-    task.setStatus(status);
+    TaskStatusMove move = statusResolver.resolve(taskId, statusId, statusName, getCurrentUserName(), getCurrentUserLocale());
+    TaskDto task = move.task();
+    task.setStatus(move.status());
     taskService.updateTask(task);
-  }
-
-  /**
-   * Finds the status of a task's board that has a name: its stored name or
-   * its label in the user's language, as the board shows a default status
-   * (« In Progress » for {@code InProgress}), compared with case, accents
-   * and spaces left aside.
-   *
-   * @param task the task, whose board's statuses are searched
-   * @param statusName the name asked for
-   * @return the only status of the board with that name
-   * @throws ObjectNotFoundException when the task is on no board, or no
-   *           status of its board has that name; the message names the
-   *           board's statuses
-   * @throws IllegalArgumentException when several statuses of the board have
-   *           that name; the message names them with their ids
-   */
-  private StatusDto findStatusByName(TaskDto task, String statusName) throws ObjectNotFoundException {
-    long projectId = getProjectId(task);
-    List<StatusDto> statuses = projectId == 0 ? Collections.emptyList() : statusService.getStatuses(projectId);
-    if (CollectionUtils.isEmpty(statuses)) {
-      throw new ObjectNotFoundException(MSG_TASK_ON_NO_BOARD.formatted(task.getId()));
-    }
-    String asked = toComparableStatusName(statusName);
-    List<StatusDto> matching = statuses.stream()
-                                       .filter(status -> asked.equals(toComparableStatusName(status.getName()))
-                                                         || asked.equals(toComparableStatusName(getStatusLabel(status.getName()))))
-                                       .toList();
-    if (matching.isEmpty()) {
-      throw new ObjectNotFoundException(MSG_STATUS_NAME_NOT_FOUND.formatted(statusName.strip(),
-                                                                            statuses.stream()
-                                                                                    .map(status -> getStatusLabel(status.getName()))
-                                                                                    .collect(Collectors.joining("\", \""))));
-    } else if (matching.size() > 1) {
-      throw new IllegalArgumentException(MSG_STATUS_NAME_AMBIGUOUS.formatted(statusName.strip(),
-                                                                             JsonUtils.toJsonString(matching.stream()
-                                                                                                            .map(this::toProjectStatusModel)
-                                                                                                            .toList())));
-    }
-    return matching.get(0);
-  }
-
-  /**
-   * @param name a status name or label, possibly null
-   * @return the name as a status name is compared: without its accents, its
-   *         case or its spaces; empty for none
-   */
-  static String toComparableStatusName(String name) {
-    if (name == null) {
-      return "";
-    }
-    return StringUtils.stripAccents(name).replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
   }
 
   /**
@@ -2694,13 +2624,12 @@ public class TaskMcpTool implements McpToolPlugin {
                                                      .toList();
   }
 
+  /**
+   * @param status a status, possibly null
+   * @return its model, null for none
+   */
   private ProjectStatus toProjectStatusModel(StatusDto status) {
-    if (status == null) {
-      return null;
-    }
-    return new ProjectStatus(status.getId(),
-                             status.getName(),
-                             status.getRank() == null ? 0 : status.getRank());
+    return TaskStatusResolver.toProjectStatus(status);
   }
 
   /**
@@ -3723,15 +3652,7 @@ public class TaskMcpTool implements McpToolPlugin {
    *         name itself
    */
   private String getStatusLabel(String name) {
-    if (name == null) {
-      return null;
-    }
-    ResourceBundle resourceBundle = resourceBundleService.getResourceBundle("locale.portlet.taskManagement",
-                                                                            getCurrentUserLocale());
-    if (resourceBundle.containsKey("tasks.status.%s".formatted(name))) {
-      return resourceBundle.getString("tasks.status.%s".formatted(name));
-    }
-    return name;
+    return name == null ? null : statusResolver.statusLabel(name, getCurrentUserLocale());
   }
 
   /**
@@ -3980,14 +3901,12 @@ public class TaskMcpTool implements McpToolPlugin {
     return space;
   }
 
+  /**
+   * @param task a task
+   * @return the id of the task's board, 0 when it is on none
+   */
   private long getProjectId(TaskDto task) {
-    if (task.getStatus() == null || task.getStatus().getProject() == null) {
-      return 0l;
-    } else {
-      return task.getStatus()
-                 .getProject()
-                 .getId();
-    }
+    return TaskStatusResolver.projectId(task);
   }
 
   /**
