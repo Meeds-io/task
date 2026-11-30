@@ -26,7 +26,10 @@ import java.util.Map;
  *
  * @param taskIds the matching task ids, best first
  * @param matches what matched, per task id; a task may have none
+ *
+ * @deprecated since 8.0, for removal: use {@link io.meeds.social.search.model.SearchMatches} instead.
  */
+@Deprecated(since = "8.0", forRemoval = true)
 public record TaskSearchMatches(List<Long> taskIds, Map<Long, SearchFieldMatches> matches) {
 
   /** The answer of a contributor that found nothing or could not search. */

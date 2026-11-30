@@ -35,7 +35,10 @@ import io.meeds.task.search.model.TaskSearchMatches;
  * A contributor is a Spring {@code @Service} with an explicit bean name,
  * looked up by type when a search runs; it carries no business logic and
  * delegates to its add-on's service layer.
+ *
+ * @deprecated since 8.0, for removal: use {@link io.meeds.social.search.plugin.SearchMatchPlugin} (a social SearchMatchPlugin whose content type is {@code task}) instead.
  */
+@Deprecated(since = "8.0", forRemoval = true)
 public interface TaskSearchMatchPlugin {
 
   /**
