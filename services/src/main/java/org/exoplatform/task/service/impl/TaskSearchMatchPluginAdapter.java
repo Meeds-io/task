@@ -23,6 +23,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import org.exoplatform.services.log.ExoLogger;
+import org.exoplatform.services.log.Log;
+
 import io.meeds.social.search.model.SearchFieldMatch;
 import io.meeds.social.search.model.SearchFieldMatches;
 import io.meeds.social.search.model.SearchMatchRequest;
@@ -45,6 +48,8 @@ class TaskSearchMatchPluginAdapter implements SearchMatchPlugin {
   /** The unified-search content type of tasks, as the Tasks connector declares it. */
   static final String                 TASK_CONTENT_TYPE = "task";
 
+  private static final Log            LOG               = ExoLogger.getExoLogger(TaskSearchMatchPluginAdapter.class);
+
   private final TaskSearchMatchPlugin plugin;
 
   /**
@@ -57,7 +62,7 @@ class TaskSearchMatchPluginAdapter implements SearchMatchPlugin {
   }
 
   /**
-   * The wrapped contributor, named in the search-match service's log lines.
+   * The wrapped contributor.
    *
    * @return the deprecated contributor
    */
@@ -76,17 +81,25 @@ class TaskSearchMatchPluginAdapter implements SearchMatchPlugin {
   /**
    * Asks the deprecated contributor with the same request, and converts its
    * task ids and match lines to the social shape; a null answer is empty.
+   * A contributor that fails is logged under its own class name, which the
+   * search-match service cannot see behind this adapter, and answers empty.
    *
    * @param request the viewer, the keyword, the spaces, the limit and the locale
    * @return the answer, never null
    */
   @Override
   public SearchMatches search(SearchMatchRequest request) {
-    TaskSearchMatches answer = plugin.search(new TaskSearchMatchRequest(request.viewer(),
-                                                                        request.term(),
-                                                                        request.spaceIds(),
-                                                                        request.limit(),
-                                                                        request.locale()));
+    TaskSearchMatches answer;
+    try {
+      answer = plugin.search(new TaskSearchMatchRequest(request.viewer(),
+                                                        request.term(),
+                                                        request.spaceIds(),
+                                                        request.limit(),
+                                                        request.locale()));
+    } catch (RuntimeException e) {
+      LOG.warn("Task search contributor {} failed, skipped: {}", plugin.getClass().getName(), e.getMessage());
+      return SearchMatches.EMPTY;
+    }
     if (answer == null || answer.taskIds() == null) {
       return SearchMatches.EMPTY;
     }

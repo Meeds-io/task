@@ -484,14 +484,20 @@ public class TaskServiceImpl implements TaskService {
 
     /**
      * A contributed id as a task id: tasks are numbered, so an id that is not a
-     * number names no task and is dropped.
+     * number in its canonical form (no sign, no leading zero) names no task and
+     * is dropped; two ids can then never name the same task, and the first
+     * contributor's line stays the one kept.
      *
      * @param id the contributed id
      * @return the task id, or null
      */
     static Long parseTaskId(String id) {
+      if (id == null) {
+        return null;
+      }
       try {
-        return id == null ? null : Long.parseLong(id);
+        long taskId = Long.parseLong(id);
+        return String.valueOf(taskId).equals(id) ? taskId : null;
       } catch (NumberFormatException e) {
         return null;
       }
@@ -504,7 +510,7 @@ public class TaskServiceImpl implements TaskService {
      * @return the service, or null when the container holds none
      */
     SearchMatchService getSearchMatchService() {
-      ExoContainer container = ExoContainerContext.getCurrentContainer();
+      ExoContainer container = ExoContainerContext.getCurrentContainerIfPresent();
       return container == null ? null : container.getComponentInstanceOfType(SearchMatchService.class);
     }
 

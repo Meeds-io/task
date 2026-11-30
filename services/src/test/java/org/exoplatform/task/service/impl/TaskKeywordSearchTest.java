@@ -155,13 +155,14 @@ public class TaskKeywordSearchTest {
   }
 
   /**
-   * Only an id {@link Long#parseLong} accepts names a task: an id the
-   * search-match grammar lets through but that is not a number is dropped.
+   * Only an id in canonical numeric form names a task: an id the search-match
+   * grammar lets through but that is not a number, or not written as one
+   * ("07", "+7"), is dropped.
    */
   @Test
   public void testNonNumericIdsAreDropped() {
     assertEquals(Long.valueOf(12L), TaskServiceImpl.parseTaskId("12"));
-    for (String id : Arrays.asList(null, "", "abc", "draft-12", "1-2", "99999999999999999999")) {
+    for (String id : Arrays.asList(null, "", "abc", "draft-12", "1-2", "99999999999999999999", "07", "+7", "-0")) {
       assertNull(id, TaskServiceImpl.parseTaskId(id));
     }
   }
@@ -242,6 +243,16 @@ public class TaskKeywordSearchTest {
 
     when(legacy.search(any())).thenReturn(null);
     assertSame(SearchMatches.EMPTY, adapter.search(new SearchMatchRequest(viewer, "N", List.of(), 10, Locale.ENGLISH)));
+  }
+
+  @Test
+  public void testAdapterAnswersEmptyWhenTheDeprecatedContributorFails() {
+    TaskSearchMatchPlugin legacy = mock(TaskSearchMatchPlugin.class);
+    when(legacy.search(any())).thenThrow(new IllegalStateException("down"));
+    TaskSearchMatchPluginAdapter adapter = new TaskSearchMatchPluginAdapter(legacy);
+
+    assertSame(SearchMatches.EMPTY,
+               adapter.search(new SearchMatchRequest(new Identity("user1"), "N", List.of(), 10, Locale.ENGLISH)));
   }
 
 }
