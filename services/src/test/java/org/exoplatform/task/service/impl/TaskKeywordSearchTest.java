@@ -155,9 +155,8 @@ public class TaskKeywordSearchTest {
   }
 
   /**
-   * Only an id in canonical numeric form names a task: an id the search-match
-   * grammar lets through but that is not a number, or not written as one
-   * ("07", "+7"), is dropped.
+   * A client-chosen offset never sizes the contributors' search: they are
+   * asked for at most social's MAX_CONTRIBUTED results.
    */
   @Test
   public void testALargeOffsetNeverSizesTheContributorsSearch() {
@@ -171,6 +170,11 @@ public class TaskKeywordSearchTest {
     assertEquals(SearchMatchService.MAX_CONTRIBUTED, request.getValue().limit());
   }
 
+  /**
+   * Only an id in canonical numeric form names a task: an id the search-match
+   * grammar lets through but that is not a number, or not written as one
+   * ("07", "+7"), is dropped.
+   */
   @Test
   public void testNonNumericIdsAreDropped() {
     assertEquals(Long.valueOf(12L), TaskServiceImpl.parseTaskId("12"));
