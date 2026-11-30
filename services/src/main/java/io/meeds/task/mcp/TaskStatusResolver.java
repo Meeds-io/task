@@ -69,9 +69,23 @@ class TaskStatusResolver {
                                                                 "No column of the task's board is named \"%s\": its columns are \"%s\". "
                                                                     + MSG_ASK_WHICH_COLUMN;
 
-  /** The refusal of a name several columns of the task's board have. */
+  /**
+   * The refusal of a name several columns of the task's board have: each one
+   * told apart by its place on the board, then the ask (EXO-95690).
+   */
   static final String                 MSG_STATUS_NAME_AMBIGUOUS =
-                                                                "Several columns of the task's board are named \"%s\": pass the status_id of the one meant:%n```json%n%s%n```";
+                                                                "Several columns of the task's board are named \"%s\":%n%s%n"
+                                                                    + MSG_ASK_WHICH_COLUMN
+                                                                    + " Name each one to the user by its place, as written here, then pass the status_id of the one the user picks.";
+
+  /** One column of several sharing a name: its place on the board, and its id. */
+  static final String                 MSG_COLUMN_PLACE          = "- %s: status_id %d";
+
+  /** A column told apart by its place: its label, position and neighbour. */
+  static final String                 COLUMN_PLACE_AFTER        = "\"%s\" (column %d of %d, after \"%s\")";
+
+  /** The first column told apart by its place: before its neighbour. */
+  static final String                 COLUMN_PLACE_BEFORE       = "\"%s\" (column %d of %d, before \"%s\")";
 
   private static final String         STATUS_BUNDLE             = "locale.portlet.taskManagement";
 
@@ -135,7 +149,7 @@ class TaskStatusResolver {
     StatusDto status = byName ? findStatusByName(task, statusName, locale) : statusService.getStatus(statusId);
     if (status == null || status.getProject() == null || status.getProject().getId() != projectId(task)) {
       throw new ObjectNotFoundException(TaskMcpTool.MSG_STATUS_NOT_FOUND.formatted(statusId,
-                                                                                    JsonUtils.toJsonString(projectStatuses(projectId(task))))
+                                                                                    JsonUtils.toJsonString(projectStatuses(projectId(task), locale)))
           + System.lineSeparator() + MSG_ASK_WHICH_COLUMN);
     }
     return new TaskStatusMove(task, status);
@@ -157,6 +171,31 @@ class TaskStatusResolver {
   }
 
   /**
+   * Tells a column apart from others of the same name by its place on its
+   * board: its position among the board's columns, in their order, and the
+   * column before it, or after it for the first one; called for a column
+   * that shares its name with another, so the board has two columns at least.
+   *
+   * @param status a column of the board
+   * @param board the board's columns, in their order on the board
+   * @param locale the user's language
+   * @return the column's label with its place, such as « "In Progress"
+   *         (column 2 of 5, after "To Do") »
+   */
+  String columnPlace(StatusDto status, List<StatusDto> board, Locale locale) {
+    int index = board.indexOf(status);
+    String label = statusLabel(status.getName(), locale);
+    if (index == 0) {
+      return COLUMN_PLACE_BEFORE.formatted(label, 1, board.size(), statusLabel(board.get(1).getName(), locale));
+    } else {
+      return COLUMN_PLACE_AFTER.formatted(label,
+                                          index + 1,
+                                          board.size(),
+                                          statusLabel(board.get(index - 1).getName(), locale));
+    }
+  }
+
+  /**
    * @param name a status name or label, possibly null
    * @return the name as a status name is compared: without its accents, its
    *         case or its spaces; empty for none
@@ -170,14 +209,17 @@ class TaskStatusResolver {
 
   /**
    * @param status a status, possibly null
-   * @return its model, with its id, name and column position; null for none
+   * @param locale the user's language, for the label of a default status
+   * @return its model, with its id, name, label as the board shows it and
+   *         column position; null for none
    */
-  static ProjectStatus toProjectStatus(StatusDto status) {
+  private ProjectStatus toProjectStatus(StatusDto status, Locale locale) {
     if (status == null) {
       return null;
     }
     return new ProjectStatus(status.getId(),
                              status.getName(),
+                             statusLabel(status.getName(), locale),
                              status.getRank() == null ? 0 : status.getRank());
   }
 
@@ -231,22 +273,27 @@ class TaskStatusResolver {
                                                                                     .collect(Collectors.joining("\", \""))));
     } else if (matching.size() > 1) {
       throw new TaskStatusMoveRefusedException(MSG_STATUS_NAME_AMBIGUOUS.formatted(statusName.strip(),
-                                                                                   JsonUtils.toJsonString(matching.stream()
-                                                                                                                  .map(TaskStatusResolver::toProjectStatus)
-                                                                                                                  .toList())));
+                                                                                   matching.stream()
+                                                                                           .map(status -> MSG_COLUMN_PLACE.formatted(columnPlace(status,
+                                                                                                                                                 statuses,
+                                                                                                                                                 locale),
+                                                                                                                                     status.getId()))
+                                                                                           .collect(Collectors.joining(System.lineSeparator()))));
     }
     return matching.get(0);
   }
 
   /**
    * @param projectId a board's id
-   * @return the models of the board's statuses, empty when it has none
+   * @param locale the user's language, for the labels of the default statuses
+   * @return the models of the board's statuses, each with its label as the
+   *         board shows it; empty when it has none
    */
-  private List<ProjectStatus> projectStatuses(long projectId) {
+  List<ProjectStatus> projectStatuses(long projectId, Locale locale) {
     List<StatusDto> statuses = statusService.getStatuses(projectId);
     return CollectionUtils.isEmpty(statuses) ? Collections.emptyList() :
                                              statuses.stream()
-                                                     .map(TaskStatusResolver::toProjectStatus)
+                                                     .map(status -> toProjectStatus(status, locale))
                                                      .toList();
   }
 
