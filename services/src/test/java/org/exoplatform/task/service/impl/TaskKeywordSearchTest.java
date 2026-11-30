@@ -160,6 +160,18 @@ public class TaskKeywordSearchTest {
    * ("07", "+7"), is dropped.
    */
   @Test
+  public void testALargeOffsetNeverSizesTheContributorsSearch() {
+    when(searchMatchService.collect(eq("task"), any(), any())).thenReturn(SearchMatches.EMPTY);
+    TaskSearchFilter filter = new TaskSearchFilter("user1", "Northwind", List.of("user1"), null, null, 2000000000, 20);
+
+    taskService.searchTasksByKeyword(filter, new Identity("user1"), List.of(), Locale.ENGLISH);
+
+    ArgumentCaptor<SearchMatchRequest> request = ArgumentCaptor.forClass(SearchMatchRequest.class);
+    verify(searchMatchService).collect(eq("task"), request.capture(), any());
+    assertEquals(SearchMatchService.MAX_CONTRIBUTED, request.getValue().limit());
+  }
+
+  @Test
   public void testNonNumericIdsAreDropped() {
     assertEquals(Long.valueOf(12L), TaskServiceImpl.parseTaskId("12"));
     for (String id : Arrays.asList(null, "", "abc", "draft-12", "1-2", "99999999999999999999", "07", "+7", "-0")) {

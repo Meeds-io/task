@@ -456,7 +456,7 @@ public class TaskServiceImpl implements TaskService {
       SearchMatchRequest request = new SearchMatchRequest(viewer,
                                                           filter.getTerm(),
                                                           spaceIds == null ? List.of() : List.copyOf(spaceIds),
-                                                          Math.max(filter.getOffset(), 0) + Math.max(filter.getLimit(), 0),
+                                                          collectLimit(filter),
                                                           locale);
       SearchMatchService searchMatchService = getSearchMatchService();
       SearchMatches contributions = searchMatchService == null ? SearchMatches.EMPTY
@@ -480,6 +480,20 @@ public class TaskServiceImpl implements TaskService {
       // the count runs last: it resets the filter's offset and limit
       long size = taskStorage.countTasks(filter);
       return new TaskKeywordSearchPage(tasks, size, matches);
+    }
+
+    /**
+     * The number of results the contributors are asked for: the page's end
+     * ({@code offset + limit}), capped at {@link SearchMatchService#MAX_CONTRIBUTED},
+     * the most ids the service keeps, so that a client-chosen offset never
+     * sizes a contributor's search.
+     *
+     * @param filter the keyword search filter
+     * @return the limit, between 0 and {@link SearchMatchService#MAX_CONTRIBUTED}
+     */
+    static int collectLimit(TaskSearchFilter filter) {
+      long end = (long) Math.max(filter.getOffset(), 0) + Math.max(filter.getLimit(), 0);
+      return (int) Math.min(end, SearchMatchService.MAX_CONTRIBUTED);
     }
 
     /**
