@@ -37,7 +37,24 @@ public class ProjectStatus {
 
   private String name;
 
+  /**
+   * The name the board shows the user, in their language: a default status's
+   * label (« In Progress » for {@code InProgress}), else its name. Two
+   * columns may show the same label under different names.
+   */
+  private String label;
+
   @JsonProperty("column_position")
   private int    columnPosition;
+
+  /**
+   * @param id the status's id
+   * @param name its name: the stored name, or, for a task's own status, the
+   *          label the board shows
+   * @param columnPosition its place on the board, from 0
+   */
+  public ProjectStatus(long id, String name, int columnPosition) {
+    this(id, name, null, columnPosition);
+  }
 
 }
