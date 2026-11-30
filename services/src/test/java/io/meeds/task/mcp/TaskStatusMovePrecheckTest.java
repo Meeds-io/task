@@ -156,18 +156,31 @@ public class TaskStatusMovePrecheckTest {
   }
 
   /**
-   * A name two columns share is refused before any card, naming both with
-   * their ids (EXO-95690's « no card »). Mutant: the second match ignored.
+   * A name two columns share is refused before any card, naming each by its
+   * place on the board, as the user can tell them apart, with its id, then
+   * asking the assistant to let the user choose (EXO-95690). Mutants: the
+   * second match ignored; the position, the count or the neighbour off by
+   * one; the first column's neighbour taken before it; the ask dropped.
    */
   @Test
-  public void aColumnNameTwoColumnsShareIsRefused() {
+  public void aColumnNameTwoColumnsShareIsRefusedWithTheirPlaces() {
     StatusDto requestInProgress = status(4L, "In Progress", project);
-    when(statusService.getStatuses(PROJECT_ID)).thenReturn(List.of(toDo, inProgress, requestInProgress));
+    when(statusService.getStatuses(PROJECT_ID)).thenReturn(List.of(toDo, inProgress, waitingOn, requestInProgress));
     IllegalArgumentException refusal = assertThrows(IllegalArgumentException.class,
                                                     () -> precheck.check("update_task_status", arguments(TASK_ID, null, "In Progress"), MARY));
-    String compact = refusal.getMessage().replaceAll("\\s", "");
-    assertTrue(refusal.getMessage(), compact.startsWith("Severalcolumnsofthetask'sboardarenamed\"InProgress\""));
-    assertTrue(refusal.getMessage(), compact.contains("\"status_id\":2") && compact.contains("\"status_id\":4"));
+    assertEquals(("Several columns of the task's board are named \"In Progress\":%n"
+        + "- \"In Progress\" (column 2 of 4, after \"To Do\"): status_id 2%n"
+        + "- \"In Progress\" (column 4 of 4, after \"Waiting On\"): status_id 4%n"
+        + "Ask the user which one is meant; never choose one for them. "
+        + "Name each one to the user by its place, as written here, then pass the status_id of the one the user picks.").formatted(),
+                 refusal.getMessage());
+
+    when(statusService.getStatuses(PROJECT_ID)).thenReturn(List.of(requestInProgress, toDo, inProgress));
+    String firstColumn = assertThrows(IllegalArgumentException.class,
+                                      () -> precheck.check("update_task_status", arguments(TASK_ID, null, "In Progress"), MARY)).getMessage();
+    assertTrue(firstColumn, firstColumn.contains("- \"In Progress\" (column 1 of 3, before \"To Do\"): status_id 4"));
+    assertTrue(firstColumn, firstColumn.contains("- \"In Progress\" (column 3 of 3, after \"To Do\"): status_id 2"));
+    verify(taskService, never()).updateTask(any());
   }
 
   /**
