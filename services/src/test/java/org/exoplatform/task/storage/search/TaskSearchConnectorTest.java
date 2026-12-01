@@ -245,13 +245,13 @@ public class TaskSearchConnectorTest {
 
   @Test
   public void testKeywordIsNeverReadAsTemplate() throws Exception {
-    TaskSearchFilter filter = filterWithTerm("@permission_query@ @sortQuery@ @limit@");
+    TaskSearchFilter filter = filterWithTerm("@permission_query@ @project_query@ @sortQuery@ @limit@");
     filter.setSortField("date");
     filter.setSortDirection("asc");
 
     JsonNode request = searchRequest(filter);
 
-    assertEquals("@permission_query@ @sortQuery@ @limit@", termOf(request));
+    assertEquals("@permission_query@ @project_query@ @sortQuery@ @limit@", termOf(request));
     JsonNode must = request.get("query").get("bool").get("must");
     assertEquals(2, must.size());
     assertTrue(must.get(1).has("terms"));
