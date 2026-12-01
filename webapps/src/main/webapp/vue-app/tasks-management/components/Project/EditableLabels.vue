@@ -126,6 +126,7 @@ export default {
   data() {
     return {
       displayActionMenu: false,
+      saving: false,
       labelColors: [
         { class: 'asparagus' },
         { class: 'munsell_blue' },
@@ -158,21 +159,28 @@ export default {
     /**
      * Renames the label to the name typed in its menu and, when one is
      * picked, gives it a colour. A stored label, one with an id, is saved at
-     * once, and shows its stored name and colour again if that fails; a
-     * label not stored yet is renamed where it waits to be created.
+     * once, one save at a time: a change made while a save runs is ignored,
+     * so the name and colour shown before a save are the stored ones, and
+     * the label shows them again if the save fails. A label not stored yet
+     * is renamed where it waits to be created.
      *
      * @param {string} [color] the colour picked, empty for no colour, or
      *          nothing to keep the label's colour
      * @returns {void}
      */
     editLabel(color) {
-      const storedName = this.item.name;
-      const storedColor = this.item.color;
+      if (this.saving) {
+        return;
+      }
+      const label = this.item;
+      const storedName = label.name;
+      const storedColor = label.color;
       if (typeof color === 'string') {
         this.item.color = color;
       }
       if ( this.item.id ) {
         this.item.name=this.item.text;
+        this.saving = true;
         this.$taskDrawerApi.editLabel(this.item).then( (editedLabel) => {
           this.item=editedLabel;
           this.item.text = this.item.name;
@@ -187,9 +195,11 @@ export default {
             type: 'error',
             message: this.$t('alert.error')
           });
-          this.item.name = storedName;
-          this.item.text = storedName;
-          this.item.color = storedColor;
+          label.name = storedName;
+          label.text = storedName;
+          label.color = storedColor;
+        }).finally(() => {
+          this.saving = false;
         });
       } else {
         this.$emit('edit-label-on-create', this.item);
