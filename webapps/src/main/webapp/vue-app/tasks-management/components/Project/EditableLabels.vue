@@ -85,7 +85,7 @@
 
         <v-list-item class="px-2 noColorLabel">
           <v-list-item-title class="noColorLabel caption text-center text&#45;&#45;secondary">
-            <span @click="editLabel('')">{{ $t('label.noColor') }}</span>
+            <span @click="item.color='';editLabel()">{{ $t('label.noColor') }}</span>
           </v-list-item-title>
         </v-list-item>
         <v-list-item>
@@ -95,7 +95,7 @@
               :key="i"
               :class="[ color.class , color.class === item.color ? 'isSelected' : '']"
               class="projectColorCell"
-              @click="editLabel(color.class)"></span>
+              @click="item.color=color.class;editLabel()"></span>
           </v-list-item-title>
         </v-list-item>
       </v-list>
@@ -126,7 +126,6 @@ export default {
   data() {
     return {
       displayActionMenu: false,
-      saving: false,
       labelColors: [
         { class: 'asparagus' },
         { class: 'munsell_blue' },
@@ -156,31 +155,10 @@ export default {
     };
   },
   methods: {
-    /**
-     * Renames the label to the name typed in its menu and, when one is
-     * picked, gives it a colour. A stored label, one with an id, is saved at
-     * once, one save at a time: a change made while a save runs is ignored,
-     * so the name and colour shown before a save are the stored ones, and
-     * the label shows them again if the save fails. A label not stored yet
-     * is renamed where it waits to be created.
-     *
-     * @param {string} [color] the colour picked, empty for no colour, or
-     *          nothing to keep the label's colour
-     * @returns {void}
-     */
-    editLabel(color) {
-      if (this.saving) {
-        return;
-      }
-      const label = this.item;
-      const storedName = label.name;
-      const storedColor = label.color;
-      if (typeof color === 'string') {
-        this.item.color = color;
-      }
+    editLabel() {
+      // A stored label has an id; a label not stored yet is renamed where it waits to be created
       if ( this.item.id ) {
         this.item.name=this.item.text;
-        this.saving = true;
         this.$taskDrawerApi.editLabel(this.item).then( (editedLabel) => {
           this.item=editedLabel;
           this.item.text = this.item.name;
@@ -195,11 +173,6 @@ export default {
             type: 'error',
             message: this.$t('alert.error')
           });
-          label.name = storedName;
-          label.text = storedName;
-          label.color = storedColor;
-        }).finally(() => {
-          this.saving = false;
         });
       } else {
         this.$emit('edit-label-on-create', this.item);
