@@ -75,6 +75,7 @@ export default {
       nonce: 1,
       model: [],
       labelsRemovedWhileCreated: [],
+      labelsLoad: 0,
       x: 0,
       search: null,
       y: 0,
@@ -138,13 +139,22 @@ export default {
       return text.toString().toLowerCase().indexOf(query.toString().toLowerCase()) > -1;
     },
 
+    /**
+     * Shows the stored labels of a project. Only the latest load applies,
+     * and only while the panel shows that project. A label added while the
+     * labels were loading is still being created, and stays in the field.
+     *
+     * @param {number} projectId the project whose labels to show
+     * @returns {void}
+     */
     getProjectLabels(projectId) {
+      const load = ++this.labelsLoad;
       this.$taskDrawerApi.getProjectLabels(projectId).then((labels) => {
-        // The panel may have been opened on another project meanwhile
-        if (this.project.id !== projectId) {
+        if (load !== this.labelsLoad || this.project.id !== projectId) {
           return;
         }
-        this.model = labels.map(label => this.toFieldLabel(label));
+        const labelsBeingCreated = this.model.filter(label => label === Object(label) && !label.id);
+        this.model = [...labels.map(label => this.toFieldLabel(label)), ...labelsBeingCreated];
       });
     },
 
@@ -193,28 +203,41 @@ export default {
     /**
      * Creates, for an existing project, a label the field shows, then shows
      * the stored label in its place. A label removed from the field while it
-     * was being created is deleted once created. A label that could not be
-     * created leaves the field.
+     * was being created is deleted once created; one renamed or recoloured
+     * meanwhile is updated with the name and colour the field shows. A label
+     * that could not be created leaves the field.
      *
      * @param {object} fieldLabel the label the field shows
      * @returns {void}
      */
     createLabel(fieldLabel) {
-      this.$taskDrawerApi.addLabel({
+      const projectId = this.project.id;
+      const sentLabel = {
         name: fieldLabel.name,
         color: fieldLabel.color,
         project: this.project,
-      }).then(label => {
+      };
+      this.$taskDrawerApi.addLabel(sentLabel).then(label => {
         this.$root.$emit('show-alert', {
           type: 'success',
           message: this.$t('alert.success.label.created')
         });
+        const storedLabel = this.toFieldLabel(label);
         const removedIndex = this.labelsRemovedWhileCreated.indexOf(fieldLabel);
         if (removedIndex >= 0) {
           this.labelsRemovedWhileCreated.splice(removedIndex, 1);
-          this.deleteLabel(this.toFieldLabel(label));
-        } else {
-          this.model = this.model.map(item => (item === fieldLabel ? this.toFieldLabel(label) : item));
+          this.deleteLabel(storedLabel, projectId);
+          return;
+        }
+        const changed = fieldLabel.name !== sentLabel.name || fieldLabel.color !== sentLabel.color;
+        if (changed) {
+          storedLabel.name = fieldLabel.name;
+          storedLabel.text = fieldLabel.name;
+          storedLabel.color = fieldLabel.color;
+        }
+        this.model = this.model.map(item => (item === fieldLabel ? storedLabel : item));
+        if (changed) {
+          this.updateLabel(storedLabel, label);
         }
       }).catch(e => {
         console.error('Error when adding labels', e);
@@ -239,22 +262,43 @@ export default {
       if (this.project.id == null) {
         this.$emit('label-removed', item);
       } else if (item.id) {
-        this.deleteLabel(item);
+        this.deleteLabel(item, this.project.id);
       } else {
         this.labelsRemovedWhileCreated.push(item);
       }
     },
 
     /**
-     * Deletes a label of an existing project. A label that could not be
-     * deleted is still stored: the field shows it again, unless the panel
-     * shows another project by then.
+     * Stores the name and colour a label got while it was being created. A
+     * change that could not be saved leaves the field with the stored ones.
      *
-     * @param {object} label the label to delete, as the field shows it
+     * @param {object} fieldLabel the label the field shows, with its new name and colour
+     * @param {object} label the label as stored
      * @returns {void}
      */
-    deleteLabel(label) {
-      const projectId = this.project.id;
+    updateLabel(fieldLabel, label) {
+      this.$taskDrawerApi.editLabel(fieldLabel).catch(e => {
+        console.error('Error when updating labels', e);
+        this.$root.$emit('show-alert', {
+          type: 'error',
+          message: this.$t('alert.error')
+        });
+        fieldLabel.name = label.name;
+        fieldLabel.text = label.name;
+        fieldLabel.color = label.color;
+      });
+    },
+
+    /**
+     * Deletes a label of a project. A label that could not be deleted is
+     * still stored: the field shows it again, unless the panel shows another
+     * project by then.
+     *
+     * @param {object} label the label to delete, as the field shows it
+     * @param {number} projectId the project the label belongs to
+     * @returns {void}
+     */
+    deleteLabel(label, projectId) {
       this.$taskDrawerApi.removeLabel(label.id).then( () => {
         this.$root.$emit('show-alert', {
           type: 'success',
