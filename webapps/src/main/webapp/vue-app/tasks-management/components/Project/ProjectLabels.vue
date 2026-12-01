@@ -74,6 +74,7 @@ export default {
       items: [],
       nonce: 1,
       model: [],
+      labelsRemovedWhileCreated: [],
       x: 0,
       search: null,
       y: 0,
@@ -139,21 +140,26 @@ export default {
 
     getProjectLabels(projectId) {
       this.$taskDrawerApi.getProjectLabels(projectId).then((labels) => {
-        this.model = labels.map(function (el) {
-          const o = Object.assign({}, el);
-          o.text = o.name;
-          o.editMenu=false;
-          return o;
-        });
+        // The panel may have been opened on another project meanwhile
+        if (this.project.id !== projectId) {
+          return;
+        }
+        this.model = labels.map(label => this.toFieldLabel(label));
       });
+    },
+
+    toFieldLabel(label) {
+      const fieldLabel = Object.assign({}, label);
+      fieldLabel.text = fieldLabel.name;
+      fieldLabel.editMenu = false;
+      return fieldLabel;
     },
 
     /**
      * Applies a change the user made in the field: a label removed by its ×,
      * by the Backspace key or by typing its name again, and a label picked
      * from the list. The field emits it only for the user's own changes,
-     * never when the labels are loaded or reset, so the project keeps
-     * exactly the labels the field shows. The labels are compared as
+     * never when the labels are loaded or reset. The labels are compared as
      * objects: two labels with the same name stay distinct. A typed label is
      * still text here; the model watcher turns it into a label.
      *
@@ -167,10 +173,7 @@ export default {
       removedLabels.forEach(label => this.removeLabel(label));
       pickedLabels.forEach(label => {
         if (this.project.id != null) {
-          this.createLabel({
-            name: label.name,
-            color: label.color,
-          });
+          this.createLabel(label);
         } else {
           this.$emit('add-label', label);
         }
@@ -187,28 +190,47 @@ export default {
       document.getElementById('labelInput').focus();
     },
 
-    createLabel(label) {
-      label.project=this.project;
-      this.$taskDrawerApi.addLabel(label).then( () => {
+    /**
+     * Creates, for an existing project, a label the field shows, then shows
+     * the stored label in its place. A label removed from the field while it
+     * was being created is deleted once created. A label that could not be
+     * created leaves the field.
+     *
+     * @param {object} fieldLabel the label the field shows
+     * @returns {void}
+     */
+    createLabel(fieldLabel) {
+      this.$taskDrawerApi.addLabel({
+        name: fieldLabel.name,
+        color: fieldLabel.color,
+        project: this.project,
+      }).then(label => {
         this.$root.$emit('show-alert', {
           type: 'success',
           message: this.$t('alert.success.label.created')
         });
-        this.getProjectLabels(this.project.id);
+        const removedIndex = this.labelsRemovedWhileCreated.indexOf(fieldLabel);
+        if (removedIndex >= 0) {
+          this.labelsRemovedWhileCreated.splice(removedIndex, 1);
+          this.deleteLabel(this.toFieldLabel(label));
+        } else {
+          this.model = this.model.map(item => (item === fieldLabel ? this.toFieldLabel(label) : item));
+        }
       }).catch(e => {
         console.error('Error when adding labels', e);
         this.$root.$emit('show-alert', {
           type: 'error',
           message: this.$t('alert.error')
         });
+        this.labelsRemovedWhileCreated = this.labelsRemovedWhileCreated.filter(item => item !== fieldLabel);
+        this.model = this.model.filter(item => item !== fieldLabel);
       });
     },
 
     /**
      * Removes a label that left the field: an existing project's label is
-     * deleted; before the project exists, the drawer forgets it. A label of
-     * an existing project with no id yet is still being created, and the
-     * reload that follows its creation shows it again.
+     * deleted, or, while it is still being created, deleted once created;
+     * before the project exists, the drawer forgets it.
      *
      * @param {object} item the label that left the field
      * @returns {void}
@@ -216,12 +238,24 @@ export default {
     removeLabel(item) {
       if (this.project.id == null) {
         this.$emit('label-removed', item);
-        return;
+      } else if (item.id) {
+        this.deleteLabel(item);
+      } else {
+        this.labelsRemovedWhileCreated.push(item);
       }
-      if (!item.id) {
-        return;
-      }
-      this.$taskDrawerApi.removeLabel(item.id).then( () => {
+    },
+
+    /**
+     * Deletes a label of an existing project. A label that could not be
+     * deleted is still stored: the field shows it again, unless the panel
+     * shows another project by then.
+     *
+     * @param {object} label the label to delete, as the field shows it
+     * @returns {void}
+     */
+    deleteLabel(label) {
+      const projectId = this.project.id;
+      this.$taskDrawerApi.removeLabel(label.id).then( () => {
         this.$root.$emit('show-alert', {
           type: 'success',
           message: this.$t('alert.success.label.deleted')
@@ -232,6 +266,9 @@ export default {
           type: 'error',
           message: this.$t('alert.error')
         });
+        if (this.project.id === projectId && !this.model.includes(label)) {
+          this.model = [...this.model, label];
+        }
       });
     },
     openLabelsList() {

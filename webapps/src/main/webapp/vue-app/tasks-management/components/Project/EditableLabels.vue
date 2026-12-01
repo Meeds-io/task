@@ -49,7 +49,7 @@
           <v-icon
             x-small
             class="pr-0"
-            @click="parent.selectItem(item);removeLabel()">
+            @click="removeLabel">
             close
           </v-icon>
         </v-chip>
@@ -151,7 +151,8 @@ export default {
   },
   methods: {
     editLabel() {
-      if ( this.item.project ) {
+      // A stored label has an id; a label not stored yet is renamed where it waits to be created
+      if ( this.item.id ) {
         this.item.name=this.item.text;
         this.$taskDrawerApi.editLabel(this.item).then( (editedLabel) => {
           this.item=editedLabel;
@@ -181,9 +182,18 @@ export default {
         event.stopPropagation();
       }, 100);
     },
+    /**
+     * Takes this very label out of the field: the field's own selectItem
+     * matches a label by its name, and would take out the first of two
+     * labels with the same name. The field reports the change through its
+     * input event, as it does for the Backspace key, and the labels field
+     * deletes or forgets the label from there.
+     *
+     * @returns {void}
+     */
     removeLabel() {
       this.displayActionMenu= false;
-      this.$emit('remove-label', this.item);
+      this.parent.setValue(this.parent.internalValue.filter(label => label !== this.item));
     },
     closeLabelsList() {
       document.dispatchEvent(new CustomEvent('closeLabelsList'));
