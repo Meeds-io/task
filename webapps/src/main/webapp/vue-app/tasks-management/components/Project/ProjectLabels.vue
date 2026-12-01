@@ -25,6 +25,7 @@
       :items="items"
       :search-input.sync="search"
       :label="$t('label.tapLabel.name')"
+      :readonly="labelsLoading"
       attach
       class="pt-0 inputProjectLabel"
       hide-selected
@@ -52,6 +53,7 @@
         <editable-labels
           :item="item"
           :parent="parent"
+          :editable="project.id == null || !!item.id"
           @edit-label-on-create="editLabelBeforeCreate" />
       </template>
     </v-combobox>
@@ -76,6 +78,7 @@ export default {
       model: [],
       labelsRemovedWhileCreated: [],
       labelsLoad: 0,
+      labelsLoading: false,
       x: 0,
       search: null,
       y: 0,
@@ -140,21 +143,24 @@ export default {
     },
 
     /**
-     * Shows the stored labels of a project. Only the latest load applies,
-     * and only while the panel shows that project. A label added while the
-     * labels were loading is still being created, and stays in the field.
+     * Shows the stored labels of a project. The field is read-only until
+     * they are shown, so that no label is added or removed meanwhile. Only
+     * the latest load applies, and only while the panel shows that project.
      *
      * @param {number} projectId the project whose labels to show
      * @returns {void}
      */
     getProjectLabels(projectId) {
       const load = ++this.labelsLoad;
+      this.labelsLoading = true;
       this.$taskDrawerApi.getProjectLabels(projectId).then((labels) => {
-        if (load !== this.labelsLoad || this.project.id !== projectId) {
-          return;
+        if (load === this.labelsLoad && this.project.id === projectId) {
+          this.model = labels.map(label => this.toFieldLabel(label));
         }
-        const labelsBeingCreated = this.model.filter(label => label === Object(label) && !label.id);
-        this.model = [...labels.map(label => this.toFieldLabel(label)), ...labelsBeingCreated];
+      }).finally(() => {
+        if (load === this.labelsLoad) {
+          this.labelsLoading = false;
+        }
       });
     },
 
@@ -202,22 +208,21 @@ export default {
 
     /**
      * Creates, for an existing project, a label the field shows, then shows
-     * the stored label in its place. A label removed from the field while it
-     * was being created is deleted once created; one renamed or recoloured
-     * meanwhile is updated with the name and colour the field shows. A label
-     * that could not be created leaves the field.
+     * the stored label in its place; until then, the label's menu stays
+     * closed, so it keeps the name and colour it is created with. A label
+     * removed from the field while it was being created is deleted once
+     * created. A label that could not be created leaves the field.
      *
      * @param {object} fieldLabel the label the field shows
      * @returns {void}
      */
     createLabel(fieldLabel) {
       const projectId = this.project.id;
-      const sentLabel = {
+      this.$taskDrawerApi.addLabel({
         name: fieldLabel.name,
         color: fieldLabel.color,
         project: this.project,
-      };
-      this.$taskDrawerApi.addLabel(sentLabel).then(label => {
+      }).then(label => {
         this.$root.$emit('show-alert', {
           type: 'success',
           message: this.$t('alert.success.label.created')
@@ -227,17 +232,8 @@ export default {
         if (removedIndex >= 0) {
           this.labelsRemovedWhileCreated.splice(removedIndex, 1);
           this.deleteLabel(storedLabel, projectId);
-          return;
-        }
-        const changed = fieldLabel.name !== sentLabel.name || fieldLabel.color !== sentLabel.color;
-        if (changed) {
-          storedLabel.name = fieldLabel.name;
-          storedLabel.text = fieldLabel.name;
-          storedLabel.color = fieldLabel.color;
-        }
-        this.model = this.model.map(item => (item === fieldLabel ? storedLabel : item));
-        if (changed) {
-          this.updateLabel(storedLabel, label);
+        } else {
+          this.model = this.model.map(item => (item === fieldLabel ? storedLabel : item));
         }
       }).catch(e => {
         console.error('Error when adding labels', e);
@@ -266,27 +262,6 @@ export default {
       } else {
         this.labelsRemovedWhileCreated.push(item);
       }
-    },
-
-    /**
-     * Stores the name and colour a label got while it was being created. A
-     * change that could not be saved leaves the field with the stored ones.
-     *
-     * @param {object} fieldLabel the label the field shows, with its new name and colour
-     * @param {object} label the label as stored
-     * @returns {void}
-     */
-    updateLabel(fieldLabel, label) {
-      this.$taskDrawerApi.editLabel(fieldLabel).catch(e => {
-        console.error('Error when updating labels', e);
-        this.$root.$emit('show-alert', {
-          type: 'error',
-          message: this.$t('alert.error')
-        });
-        fieldLabel.name = label.name;
-        fieldLabel.text = label.name;
-        fieldLabel.color = label.color;
-      });
     },
 
     /**
