@@ -19,7 +19,7 @@
     <v-combobox
       id="labelInput"
       ref="selectLabel"
-      v-model="model"
+      :value="model"
       :filter="filter"
       :hide-no-data="!search"
       :items="items"
@@ -33,6 +33,7 @@
       prepend-icon
       solo
       @click="openLabelsList()"
+      @input="updateLabels"
       @change="search = ''">
       <template #prepend>
         <i class="uiIconTag uiIconBlue"></i>
@@ -51,8 +52,7 @@
         <editable-labels
           :item="item"
           :parent="parent"
-          @edit-label-on-create="editLabelBeforeCreate"
-          @remove-label="removeLabel" />
+          @edit-label-on-create="editLabelBeforeCreate" />
       </template>
     </v-combobox>
   </div>
@@ -148,22 +148,38 @@ export default {
       });
     },
 
+    /**
+     * Applies a change the user made in the field: a label removed by its ×,
+     * by the Backspace key or by typing its name again, and a label picked
+     * from the list. The field emits it only for the user's own changes,
+     * never when the labels are loaded or reset, so the project keeps
+     * exactly the labels the field shows. The labels are compared as
+     * objects: two labels with the same name stay distinct. A typed label is
+     * still text here; the model watcher turns it into a label.
+     *
+     * @param {Array} labels the labels the field now holds
+     * @returns {void}
+     */
+    updateLabels(labels) {
+      const removedLabels = this.model.filter(label => label === Object(label) && !labels.includes(label));
+      const pickedLabels = labels.filter(label => label === Object(label) && !this.model.includes(label));
+      this.model = labels;
+      removedLabels.forEach(label => this.removeLabel(label));
+      pickedLabels.forEach(label => {
+        if (this.project.id != null) {
+          this.createLabel({
+            name: label.name,
+            color: label.color,
+          });
+        } else {
+          this.$emit('add-label', label);
+        }
+      });
+    },
+
     addLabel(label) {
       if ( this.project.id!= null ) {
-        label.project=this.project;
-        this.$taskDrawerApi.addLabel(label).then( () => {
-          this.$root.$emit('show-alert', {
-            type: 'success',
-            message: this.$t('alert.success.label.created')
-          });
-          this.getProjectLabels(this.project.id);
-        }).catch(e => {
-          console.error('Error when adding labels', e);
-          this.$root.$emit('show-alert', {
-            type: 'error',
-            message: this.$t('alert.error')
-          });
-        });
+        this.createLabel(label);
       } else {
         this.$emit('add-label', label);
       }
@@ -171,7 +187,40 @@ export default {
       document.getElementById('labelInput').focus();
     },
 
+    createLabel(label) {
+      label.project=this.project;
+      this.$taskDrawerApi.addLabel(label).then( () => {
+        this.$root.$emit('show-alert', {
+          type: 'success',
+          message: this.$t('alert.success.label.created')
+        });
+        this.getProjectLabels(this.project.id);
+      }).catch(e => {
+        console.error('Error when adding labels', e);
+        this.$root.$emit('show-alert', {
+          type: 'error',
+          message: this.$t('alert.error')
+        });
+      });
+    },
+
+    /**
+     * Removes a label that left the field: an existing project's label is
+     * deleted; before the project exists, the drawer forgets it. A label of
+     * an existing project with no id yet is still being created, and the
+     * reload that follows its creation shows it again.
+     *
+     * @param {object} item the label that left the field
+     * @returns {void}
+     */
     removeLabel(item) {
+      if (this.project.id == null) {
+        this.$emit('label-removed', item);
+        return;
+      }
+      if (!item.id) {
+        return;
+      }
       this.$taskDrawerApi.removeLabel(item.id).then( () => {
         this.$root.$emit('show-alert', {
           type: 'success',
