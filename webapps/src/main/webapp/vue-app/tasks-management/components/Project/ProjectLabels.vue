@@ -49,11 +49,11 @@
           </v-chip>
         </v-list-item>
       </template>
-      <template #selection="{ item, parent }">
+      <template #selection="{ item }">
         <editable-labels
           :item="item"
-          :parent="parent"
           :editable="project.id == null || !!item.id"
+          @remove-label="removeChip"
           @edit-label-on-create="editLabelBeforeCreate" />
       </template>
     </v-combobox>
@@ -183,11 +183,34 @@ export default {
       const combobox = this.$refs.selectLabel;
       if (event.repeat
           && (event.key === 'Backspace' || event.key === 'Delete')
-          && combobox
-          && event.target === combobox.$refs.input
+          && event.target === combobox?.$refs.input
           && !combobox.internalSearch) {
         event.stopPropagation();
       }
+    },
+
+    /**
+     * Takes the label of a chip's × out of the field. The field's own
+     * selectItem matches a label by its name, and would take out the first
+     * of two labels with the same name: a stored label is matched by its id,
+     * since a saved rename or colour gives its chip the stored label as a
+     * new object, and a label not stored yet as the object the field holds.
+     * The text typed in the field is dropped first, since a label taken out
+     * while its name is typed there is kept (updateLabels). The selected
+     * chip is reset too, as the field's own chip removal does: a Backspace
+     * selects the last chip, and once a chip is gone the next Backspace
+     * would otherwise find no chip at that position and empty the field.
+     * The field reports the change through its input event, and
+     * updateLabels deletes or forgets the label from there.
+     *
+     * @param {object} label the label of the chip whose × was clicked
+     * @returns {void}
+     */
+    removeChip(label) {
+      const combobox = this.$refs.selectLabel;
+      combobox.internalSearch = null;
+      combobox.selectedIndex = -1;
+      combobox.setValue(combobox.internalValue.filter(item => (label.id ? item.id !== label.id : item !== label)));
     },
 
     /**
@@ -209,7 +232,7 @@ export default {
     },
 
     toFieldLabel(label) {
-      const fieldLabel = Object.assign({}, label);
+      const fieldLabel = { ...label };
       fieldLabel.text = fieldLabel.name;
       fieldLabel.editMenu = false;
       return fieldLabel;
@@ -235,7 +258,7 @@ export default {
     updateLabels(labels) {
       const removedLabels = this.model.filter(label => label === Object(label) && !labels.includes(label));
       const pickedLabels = labels.filter(label => label === Object(label) && !this.model.includes(label));
-      const typedText = this.$refs.selectLabel && this.$refs.selectLabel.internalSearch;
+      const typedText = this.$refs.selectLabel?.internalSearch;
       if (removedLabels.length === 1 && !pickedLabels.length && typedText && removedLabels[0].text === typedText) {
         // A new array makes the field show the labels it held again
         this.model = [...this.model];
