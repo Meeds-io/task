@@ -19,7 +19,7 @@
     <v-combobox
       id="labelInput"
       ref="selectLabel"
-      v-model="model"
+      :value="model"
       :filter="filter"
       :hide-no-data="!search"
       :items="items"
@@ -33,8 +33,8 @@
       prepend-icon
       solo
       @click="openLabelsList()"
-      @change="search = ''"
-      @keyup.delete="onDeleteKeyPress()">
+      @input="updateLabels"
+      @change="search = ''">
       <template #prepend>
         <i class="uiIconTag uiIconBlue"></i>
       </template>
@@ -48,7 +48,7 @@
           </v-chip>
         </v-list-item>
       </template>
-      <template #selection="{ attrs, item, parent, selected }">
+      <template #selection="{ attrs, item, selected }">
         <v-chip
           v-if="item === Object(item)"
           v-bind="attrs"
@@ -65,13 +65,13 @@
             v-if="item.canEdit"
             x-small
             class="pe-0"
-            @click="parent.selectItem(item);removeTaskFromLabel(item)">
+            @click="removeChip(item)">
             close
           </v-icon>
         </v-chip>
       </template>
       <template #item="{ item }">
-        <v-list-item @click="addTaskToLabel(item)">
+        <v-list-item @click="pickLabel(item)">
           <v-chip
             :color="`${item.color} lighten-3`"
             :outlined="!item.color"
@@ -101,7 +101,9 @@ export default {
       items: [],
       nonce: 1,
       model: [],
-      modelCopy: [],
+      labelsLoad: 0,
+      labelsTaskId: null,
+      changesSaving: 0,
       x: 0,
       search: null,
       y: 0,
@@ -124,6 +126,7 @@ export default {
           this.items.push(v);
           this.nonce++;
           this.addTaskToLabel(v);
+          document.getElementById('labelInput').focus();
         }
         return v;
       });
@@ -157,16 +160,9 @@ export default {
     document.addEventListener('loadTaskLabels', event => {
       if (event && event.detail) {
         const task = event.detail;
-        this.model = [];
+        this.resetLabels();
         if (task?.id) {
-          this.getTaskLabels();
-          this.$taskDrawerApi.getTaskLabels(task.id).then((labels) => {
-            this.model = labels.map(function (el) {
-              const o = Object.assign({}, el);
-              o.text = o.name;
-              return o;
-            });
-          });
+          this.loadLabels(task.id);
         }
       }
     });
@@ -201,67 +197,205 @@ export default {
         });
       });
     },
-    getTaskLabels() {
-      this.$taskDrawerApi.getTaskLabels(this.task.id).then((labels) => {
-        this.model = labels.map(function (el) {
-          const o = Object.assign({}, el);
-          o.text = o.name;
-          return o;
-        });
-        this.modelCopy = this.model;
+    /**
+     * Empties the field when the drawer shows another task, or none. A load
+     * still running for the task shown before no longer applies.
+     *
+     * @returns {void}
+     */
+    resetLabels() {
+      this.labelsLoad++;
+      this.labelsTaskId = null;
+      this.model = [];
+      this.unselectChip();
+    },
+
+    /**
+     * Shows the labels stored on a task. Only the latest load applies: one
+     * started before the field was reset, or before a change of its labels
+     * was sent (saveChange), no longer does. Labels the field already shows
+     * are left as they are, and so is the chip a Backspace selected: a held
+     * Backspace goes on taking out the next chip.
+     *
+     * @param {number} taskId the task whose labels to show
+     * @returns {void}
+     */
+    loadLabels(taskId) {
+      const load = ++this.labelsLoad;
+      this.labelsTaskId = taskId;
+      this.$taskDrawerApi.getTaskLabels(taskId).then((labels) => {
+        if (load === this.labelsLoad && !this.showsLabels(labels)) {
+          this.model = labels.map(label => ({...label, text: label.name}));
+          this.unselectChip();
+        }
+      }).catch(e => console.error('Error when getting task\'s labels', e));
+    },
+
+    showsLabels(labels) {
+      return labels.length === this.model.length
+          && labels.every((label, index) => ['id', 'name', 'color', 'canEdit'].every(key => label[key] === this.model[index][key]));
+    },
+
+    /**
+     * Sends a change of the task's labels, then, once no other change is
+     * being sent, shows the labels stored on the task: a label created from
+     * its typed name gets its stored id, and a change that failed is undone
+     * in the field. A load started before the change no longer applies, as
+     * it may not include it.
+     *
+     * @param {Promise} change the request that adds or removes a label
+     * @returns {void}
+     */
+    saveChange(change) {
+      this.labelsLoad++;
+      this.changesSaving++;
+      change.finally(() => {
+        this.changesSaving--;
+        if (!this.changesSaving && this.labelsTaskId) {
+          this.loadLabels(this.labelsTaskId);
+        }
       });
     },
+
+    /**
+     * Applies a change the user made in the field: a label removed by its ×
+     * or by the Backspace or Delete key, held or not. The field emits it only
+     * for the user's own changes, never when the labels are loaded or reset.
+     * The labels are compared as objects: two labels with the same name stay
+     * distinct. A typed label is still text here; the model watcher turns it
+     * into a label and adds it.
+     *
+     * Typing the name of a label the field shows, then Enter, Tab or leaving
+     * the field, makes the field take that label out, as it matches labels
+     * by their names: the label is kept, and the typed text is dropped. The
+     * field tells it from a × by the text still typed when it reports the
+     * removal; the × drops that text before taking its label out.
+     *
+     * @param {Array} labels the labels the field now holds
+     * @returns {void}
+     */
+    updateLabels(labels) {
+      const removedLabels = this.model.filter(label => label === Object(label) && !labels.includes(label));
+      const typedText = this.$refs.selectLabel?.internalSearch;
+      if (removedLabels.length === 1 && labels.length === this.model.length - 1 && typedText && removedLabels[0].text === typedText) {
+        // A new array makes the field show the labels it held again
+        this.model = [...this.model];
+        return;
+      }
+      this.model = labels;
+      removedLabels.forEach(label => this.removeTaskFromLabel(label));
+    },
+
+    /**
+     * Takes the label of a chip's × out of the field. The field's own
+     * selectItem matches a label by its name, and would take out the first
+     * of two labels with the same name: the chip's label is matched as the
+     * object the field holds. The text typed in the field is dropped first,
+     * since a label taken out while its name is typed there is kept
+     * (updateLabels). The selected chip is reset too, as the field's own chip
+     * removal does: a Backspace selects the last chip, and once a chip is
+     * gone the next Backspace would otherwise find no chip at that position
+     * and empty the field. The field reports the change through its input
+     * event, and updateLabels removes the label from the task from there.
+     *
+     * @param {object} label the label of the chip whose × was clicked
+     * @returns {void}
+     */
+    removeChip(label) {
+      const combobox = this.$refs.selectLabel;
+      combobox.internalSearch = null;
+      combobox.selectedIndex = -1;
+      combobox.setValue(combobox.internalValue.filter(item => item !== label));
+    },
+
+    /**
+     * Unselects the chip that a Backspace or the arrow keys selected in the
+     * field; the selection does not show. When a Backspace takes a chip out,
+     * the field keeps the selection on a chip still in the list, the next
+     * one, or the previous one when it took out the last, and drops it when
+     * no chip is left. A chip that leaves the field another way, or a list
+     * that is replaced, would leave the selection on another chip or past
+     * the last one, and the next Backspace would take out a label the user
+     * did not select, or every label.
+     *
+     * @returns {void}
+     */
+    unselectChip() {
+      if (this.$refs.selectLabel) {
+        this.$refs.selectLabel.selectedIndex = -1;
+      }
+    },
+
+    pickLabel(label) {
+      this.model = [...this.model, label];
+      this.addTaskToLabel(label);
+      document.getElementById('labelInput').focus();
+    },
+
+    /**
+     * Adds a label the field shows to the task, creating it when it was
+     * typed. Before the task is created, the drawer keeps it, to add it
+     * once the task is created.
+     *
+     * @param {object} label the label added in the field
+     * @returns {void}
+     */
     addTaskToLabel(label) {
-      if ( this.task?.id ) {
-        this.$taskDrawerApi.addTaskToLabel(this.task.id, label).then( () => {
+      if (this.task?.id) {
+        const taskId = this.task.id;
+        this.saveChange(this.$taskDrawerApi.addTaskToLabel(taskId, label).then( () => {
           this.$root.$emit('show-alert', {
             type: 'success',
             message: this.$t('alert.success.task.label')
           });
-          this.getTaskLabels();
-        }).then( () => {
-          this.$root.$emit('update-task-labels',label,this.task.id);
+          this.$root.$emit('update-task-labels', label, taskId);
         }).catch(e => {
           console.error('Error when updating task\'s labels', e);
           this.$root.$emit('show-alert', {
             type: 'error',
             message: this.$t('alert.error')
           });
-        });
+        }));
       } else {
         document.dispatchEvent(new CustomEvent('labelListChanged', {detail: label}));
       }
-      this.model.push(label);
-      document.getElementById('labelInput').focus();
     },
-    removeTaskFromLabel(item) {
-      this.$taskDrawerApi.removeTaskFromLabel(this.task.id, item.id).then( () => {
+
+    /**
+     * Removes a label that left the field from the task. Before the task is
+     * created, the drawer forgets it instead. A label typed for the task has
+     * no id until it is created: it stays on the task, and the field shows
+     * it again once it is created (saveChange).
+     *
+     * @param {object} label the label that left the field
+     * @returns {void}
+     */
+    removeTaskFromLabel(label) {
+      if (!this.task?.id) {
+        this.$emit('label-removed', label);
+        return;
+      }
+      if (!label.id) {
+        return;
+      }
+      const taskId = this.task.id;
+      this.saveChange(this.$taskDrawerApi.removeTaskFromLabel(taskId, label.id).then( () => {
         this.$root.$emit('show-alert', {
           type: 'success',
           message: this.$t('alert.success.task.label')
         });
-      }).then( () => {
-        this.$root.$emit('update-remove-task-labels',item.id,this.task.id);
+        this.$root.$emit('update-remove-task-labels', label.id, taskId);
       }).catch(e => {
         console.error('Error when updating task\'s labels', e);
         this.$root.$emit('show-alert', {
           type: 'error',
           message: this.$t('alert.error')
         });
-      });
+      }));
     },
     openLabelsList() {
       this.$emit('labelsListOpened');
     },
-    onDeleteKeyPress() {
-      if (this.modelCopy.length > this.model.length) {
-        const deletedLabel = this.modelCopy.filter(itemA => !this.model.some(itemB => itemB.id === itemA.id));
-        if (deletedLabel.length > 0) {
-          this.removeTaskFromLabel(deletedLabel[0]);
-          this.modelCopy = this.model;
-        }
-      }
-    }
   }
 };
 </script>
