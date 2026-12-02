@@ -723,6 +723,7 @@ export default {
       this.taskStartDate= null;
       this.taskDueDate= null;
       this.taskPriority='NONE';
+      this.labelsToAdd = [];
       window.setTimeout(() => {
         document.dispatchEvent(new CustomEvent('loadTaskPriority', {
           detail: task
