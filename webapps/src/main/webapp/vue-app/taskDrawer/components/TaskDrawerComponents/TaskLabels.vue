@@ -105,7 +105,6 @@ export default {
       labelsReset: 0,
       storedLabelIds: [],
       labelChanges: {},
-      changeCount: 0,
       changesSaving: 0,
       x: 0,
       search: null,
@@ -268,14 +267,17 @@ export default {
     /**
      * Sends a change of the task's labels. The ids of the labels stored on
      * the task are kept from the last load and from each change saved, so
-     * that a change that failed shows its label as stored, even when the
-     * labels cannot be read again (showStoredLabel); only the latest change
-     * of a label does, an earlier one being overtaken by it. A change sent
-     * for the task the field showed before it was reset updates neither the
-     * kept ids nor the field. Once no other change is being sent, the labels
-     * stored on the drawer's task are shown: a label created from its typed
-     * name gets its stored id. A load started before the change no longer
-     * applies, as it may not include it.
+     * that a label whose change failed is shown as stored, even when the
+     * labels cannot be read again (showStoredLabel). The changes of a label
+     * are followed together (labelChanges): it is shown as stored once none
+     * of them is waiting for its answer, since a change still being sent
+     * may yet change what is stored, and only when one of them failed, the
+     * field showing what the others saved. A change sent for the task the
+     * field showed before it was reset updates neither the kept ids nor the
+     * field. Once no other change is being sent, the labels stored on the
+     * drawer's task are shown: a label created from its typed name gets its
+     * stored id. A load started before the change no longer applies, as it
+     * may not include it.
      *
      * @param {object} label the label added or removed
      * @param {boolean} adding whether the label is added to the task
@@ -284,11 +286,13 @@ export default {
      * @returns {void}
      */
     saveChange(label, adding, request, onSaved) {
-      const change = ++this.changeCount;
       const reset = this.labelsReset;
+      const changes = (label.id && this.labelChanges[label.id]) || {sending: 0, failed: false};
       if (label.id) {
-        this.labelChanges[label.id] = change;
+        this.labelChanges[label.id] = changes;
       }
+      changes.sending++;
+      changes.label = label;
       this.labelsLoad++;
       this.changesSaving++;
       request.then(() => {
@@ -309,10 +313,17 @@ export default {
           type: 'error',
           message: this.$t('alert.error')
         });
-        if (!label.id || this.labelChanges[label.id] === change) {
-          this.showStoredLabel(label);
-        }
+        changes.failed = true;
       }).finally(() => {
+        changes.sending--;
+        if (!changes.sending) {
+          if (this.labelChanges[label.id] === changes) {
+            delete this.labelChanges[label.id];
+          }
+          if (changes.failed && reset === this.labelsReset) {
+            this.showStoredLabel(changes.label);
+          }
+        }
         this.changesSaving--;
         if (!this.changesSaving && this.task?.id) {
           this.loadLabels(this.task.id);
@@ -324,11 +335,11 @@ export default {
      * Shows a label whose change failed as it is stored on the task: in the
      * field when the task has it, out of it otherwise. A label not stored
      * yet has no id, and the task does not have it. The field holds a label
-     * as the object the change was sent with: no load replaces the field's
-     * labels while a change is being sent, and a label it shows is not
-     * offered in the list.
+     * as the object its latest change was sent with: no load replaces the
+     * field's labels while a change is being sent, and a label it shows is
+     * not offered in the list.
      *
-     * @param {object} label the label whose change failed
+     * @param {object} label the label of the latest change that was sent
      * @returns {void}
      */
     showStoredLabel(label) {
