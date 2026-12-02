@@ -183,8 +183,7 @@ export default {
      * the field, makes the field take that label out, as it matches labels
      * by their names: the label is kept, and the typed text is dropped. The
      * field tells it from a × by the text still typed when it reports the
-     * removal, so a × on a label whose name is typed in the field, not
-     * entered, keeps the label too.
+     * removal; the × drops that text before taking its label out.
      *
      * @param {Array} labels the labels the field now holds
      * @returns {void}
