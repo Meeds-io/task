@@ -361,8 +361,10 @@ export default {
      * objects the field held.
      *
      * A label that cannot be taken off the task yet (removable) stays in
-     * its place in the field, and a held Backspace goes on with the other
-     * labels.
+     * its place in the field. A held Backspace goes on past it when it is
+     * the last chip; on another chip, the selection stays on it until the
+     * field unselects it, as a read-back or a failed change does when it
+     * changes the labels shown (unselectChip).
      *
      * A typed label is still text here; the model watcher turns it into a
      * label and adds it, unless it is the name of a label the field shows:
