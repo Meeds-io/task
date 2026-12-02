@@ -171,11 +171,12 @@ export default {
 
     /**
      * Unselects the chip that a Backspace or the arrow keys selected in the
-     * field; the selection does not show. The field does it itself when it
-     * takes a chip out. A chip that leaves the field another way, or a list
-     * that is replaced, would leave the selection on another chip or past
-     * the last one, and the next Backspace would take out a label the user
-     * did not select, or every label.
+     * field; the selection does not show. When a Backspace takes a chip out,
+     * the field moves the selection to the next chip, still in the list. A
+     * chip that leaves the field another way, or a list that is replaced,
+     * would leave the selection on another chip or past the last one, and
+     * the next Backspace would take out a label the user did not select, or
+     * every label.
      *
      * @returns {void}
      */
