@@ -15,7 +15,7 @@
   Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 -->
 <template>
-  <div @click.stop>
+  <div @click.stop @keydown.capture="ignoreHeldRemoval">
     <v-combobox
       id="labelInput"
       ref="selectLabel"
@@ -167,6 +167,27 @@ export default {
           this.labelsLoading = false;
         }
       });
+    },
+
+    /**
+     * Stops an auto-repeated Backspace or Delete before it reaches the
+     * field's input while no text is typed in it: each repeat would take a
+     * chip out, and for an existing project delete its label and take it off
+     * its tasks. Only a fresh press takes a chip out; holding the key still
+     * erases typed text.
+     *
+     * @param {KeyboardEvent} event a key pressed in the field
+     * @returns {void}
+     */
+    ignoreHeldRemoval(event) {
+      const combobox = this.$refs.selectLabel;
+      if (event.repeat
+          && (event.key === 'Backspace' || event.key === 'Delete')
+          && combobox
+          && event.target === combobox.$refs.input
+          && !combobox.internalSearch) {
+        event.stopPropagation();
+      }
     },
 
     /**
