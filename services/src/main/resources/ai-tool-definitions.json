@@ -198,7 +198,8 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false
-      }
+      },
+      "space_scope": { "object_arg": "project_id", "resolver": "project", "allowed_args": ["days"] }
     },
     {
       "name": "list_assigned_tasks",
@@ -768,7 +769,8 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false
-      }
+      },
+      "space_scope": { "object_arg": "project_id", "resolver": "project", "allowed_args": ["limit", "include_description"] }
     },
     {
       "name": "update_project",
@@ -928,7 +930,8 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false
-      }
+      },
+      "space_scope": { "object_arg": "project_id", "resolver": "project" }
     },
     {
       "name": "favorite_project",
