@@ -86,6 +86,12 @@ export default {
   },
   watch: {
     model(val, prev) {
+      // A chip a Backspace selected and that left the field by another way
+      // is unselected: the next Backspace would find no chip there and empty the field
+      const combobox = this.$refs.selectLabel;
+      if (combobox && combobox.selectedIndex >= val.length) {
+        combobox.selectedIndex = -1;
+      }
       if (val.length === prev.length) {
         this.search = null;
         return;
