@@ -23,6 +23,7 @@
       content-class="labelsActionMenu"
       :close-on-content-click="false"
       :close-on-click="true"
+      :disabled="!editable"
       offset-y>
       <template #activator="{ on }">
         <v-chip
@@ -49,7 +50,7 @@
           <v-icon
             x-small
             class="pr-0"
-            @click="parent.selectItem(item);removeLabel()">
+            @click="removeLabel">
             close
           </v-icon>
         </v-chip>
@@ -111,11 +112,9 @@ export default {
         return {};
       }
     },
-    parent: {
-      type: Object,
-      default: () => {
-        return {};
-      }
+    editable: {
+      type: Boolean,
+      default: true
     },
   },
   data() {
@@ -151,7 +150,8 @@ export default {
   },
   methods: {
     editLabel() {
-      if ( this.item.project ) {
+      // A stored label has an id; a label not stored yet is renamed where it waits to be created
+      if ( this.item.id ) {
         this.item.name=this.item.text;
         this.$taskDrawerApi.editLabel(this.item).then( (editedLabel) => {
           this.item=editedLabel;
@@ -181,6 +181,12 @@ export default {
         event.stopPropagation();
       }, 100);
     },
+    /**
+     * Asks the labels field to take this very label out of it
+     * (ProjectLabels#removeChip).
+     *
+     * @returns {void}
+     */
     removeLabel() {
       this.displayActionMenu= false;
       this.$emit('remove-label', this.item);
