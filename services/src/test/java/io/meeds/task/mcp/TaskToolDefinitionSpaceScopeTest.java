@@ -544,9 +544,10 @@ public class TaskToolDefinitionSpaceScopeTest {
   }
 
   /**
-   * Outside a run limited to a space, the space scope check leaves a board's
-   * statistics, undated tasks and recent changes untouched, whatever space
-   * the board belongs to, as before EXO-94984: the tool's own view check is
+   * Outside a run limited to a space (no identity, a person's chat, an
+   * external MCP client, a scheduled agent), the space scope check leaves a
+   * board's statistics, undated tasks and recent changes untouched, whatever
+   * space the board belongs to, as before EXO-94984: the tool's own view check is
    * the only one. Mutant: the check refuses, or rewrites the arguments, when
    * the call has no space scope.
    *
@@ -558,8 +559,9 @@ public class TaskToolDefinitionSpaceScopeTest {
     Map<String, SimpleToolDefinition> declared = declaredTools();
 
     for (ActingIdentity unscoped : new ActingIdentity[] { null,
-                                                          ActingIdentity.person("john", Origin.MENTION),
-                                                          ActingIdentity.agent("support-desk", "SUPPORT_DESK", Origin.MENTION) }) {
+                                                          ActingIdentity.person("john", Origin.CHAT),
+                                                          ActingIdentity.external("john"),
+                                                          ActingIdentity.agent("support-desk", "SUPPORT_DESK", Origin.SCHEDULE) }) {
       for (String name : BOARD_READS) {
         for (String input : List.of("{\"project_id\":7}", "{\"project_id\":8}", "{\"project_id\":10,\"offset\":3}")) {
           assertEquals(name + " " + input, input, service.enforce(name, declared.get(name), input, unscoped));
