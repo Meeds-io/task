@@ -360,16 +360,26 @@ export default {
      * with the same name stay distinct; the removed labels are found as the
      * objects the field held.
      *
+     * A label typed for a task gets its id only once the field reads the
+     * task's labels back, as the request that creates it answers without
+     * it: until then it cannot be taken off the task, so it stays in its
+     * place in the field, and a held Backspace goes on with the other
+     * labels. Before the task is created, any label can leave the field.
+     *
      * A typed label is still text here; the model watcher turns it into a
      * label and adds it, unless it is the name of a label the field shows:
-     * that label is kept, and the typed text is dropped.
+     * that label is kept, and the typed text is dropped. The field adds no
+     * other label: a label picked in the list is added by pickLabel.
      *
      * @param {Array} labels the labels the field now holds
      * @returns {void}
      */
     updateLabels(labels) {
-      const removedLabels = this.model.filter(label => !labels.includes(label));
-      this.model = labels.filter(label => label === Object(label) || !this.model.some(shown => shown.text === label));
+      const removedLabels = this.model.filter(label => !labels.includes(label) && (label.id || !this.task?.id));
+      this.model = [
+        ...this.model.filter(label => !removedLabels.includes(label)),
+        ...labels.filter(label => label !== Object(label) && !this.model.some(shown => shown.text === label)),
+      ];
       removedLabels.forEach(label => this.removeTaskFromLabel(label));
     },
 
@@ -438,9 +448,7 @@ export default {
 
     /**
      * Removes a label that left the field from the task. Before the task is
-     * created, the drawer forgets it instead. A label typed for the task has
-     * no id until it is created: it stays on the task, and the field shows
-     * it again once it is created (saveChange).
+     * created, the drawer forgets it instead.
      *
      * @param {object} label the label that left the field
      * @returns {void}
@@ -448,9 +456,6 @@ export default {
     removeTaskFromLabel(label) {
       if (!this.task?.id) {
         this.$emit('label-removed', label);
-        return;
-      }
-      if (!label.id) {
         return;
       }
       const taskId = this.task.id;
