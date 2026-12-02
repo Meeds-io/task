@@ -63,7 +63,7 @@
             {{ item.text }}
           </span>
           <v-icon
-            v-if="item.canEdit"
+            v-if="item.canEdit && removable(item)"
             x-small
             class="pe-0"
             @click="removeChip(item)">
@@ -360,11 +360,9 @@ export default {
      * with the same name stay distinct; the removed labels are found as the
      * objects the field held.
      *
-     * A label typed for a task gets its id only once the field reads the
-     * task's labels back, as the request that creates it answers without
-     * it: until then it cannot be taken off the task, so it stays in its
-     * place in the field, and a held Backspace goes on with the other
-     * labels. Before the task is created, any label can leave the field.
+     * A label that cannot be taken off the task yet (removable) stays in
+     * its place in the field, and a held Backspace goes on with the other
+     * labels.
      *
      * A typed label is still text here; the model watcher turns it into a
      * label and adds it, unless it is the name of a label the field shows:
@@ -375,12 +373,26 @@ export default {
      * @returns {void}
      */
     updateLabels(labels) {
-      const removedLabels = this.model.filter(label => !labels.includes(label) && (label.id || !this.task?.id));
+      const removedLabels = this.model.filter(label => !labels.includes(label) && this.removable(label));
       this.model = [
         ...this.model.filter(label => !removedLabels.includes(label)),
         ...labels.filter(label => label !== Object(label) && !this.model.some(shown => shown.text === label)),
       ];
       removedLabels.forEach(label => this.removeTaskFromLabel(label));
+    },
+
+    /**
+     * Tells whether a label can leave the field. A label typed for a task
+     * gets its id only once the field reads the task's labels back, as the
+     * request that creates it answers without it: until then it cannot be
+     * taken off the task, and its chip shows no ×. Before the task is
+     * created, any label can leave the field.
+     *
+     * @param {object} label a label the field shows
+     * @returns {boolean} whether the label can leave the field
+     */
+    removable(label) {
+      return !!label.id || !this.task?.id;
     },
 
     /**
