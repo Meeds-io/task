@@ -36,6 +36,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.Test;
+import org.junit.function.ThrowingRunnable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -81,11 +82,18 @@ public class TaskToolDefinitionSpaceScopeTest {
                                                           "assign_task",
                                                           "add_task_coworker");
 
+  private static final Set<String> BOARD_READS   = Set.of("get_project_statistics",
+                                                          "list_unscheduled_tasks",
+                                                          "list_project_activity_since");
+
   private static final Set<String> DECLARED      = Set.of("list_projects",
                                                           "get_project_by_id",
                                                           "list_tasks",
                                                           "list_project_statuses",
                                                           "list_project_labels",
+                                                          "get_project_statistics",
+                                                          "list_unscheduled_tasks",
+                                                          "list_project_activity_since",
                                                           "create_task_in_project",
                                                           "get_task_by_id",
                                                           "list_task_comments_by_id",
@@ -120,10 +128,11 @@ public class TaskToolDefinitionSpaceScopeTest {
                                                                        Map.entry("update_task_title", "member"));
 
   /**
-   * Exactly twenty task tools declare a space scope, each well formed for what
+   * Exactly twenty-three task tools declare a space scope, each well formed for what
    * it is, a read or a write: the task tools by the task they reach and the
    * {@value TaskSpaceScopeResolver#NAME} resolver, the project lookup, the
-   * project's tasks, statuses and labels by the project and the
+   * project's tasks, statuses and labels, its statistics, its undated tasks
+   * and its recent changes (EXO-94984) by the project and the
    * {@value ProjectSpaceScopeResolver#NAME} resolver, and the
    * project list by its space. A tool added, or one that stops declaring,
    * fails here, and every declared write keeps its approval.
@@ -151,6 +160,34 @@ public class TaskToolDefinitionSpaceScopeTest {
     assertObjectKind(declared.get("list_project_labels"), "project_id", ProjectSpaceScopeResolver.NAME);
     assertObjectKind(declared.get("list_tasks"), "project_id", ProjectSpaceScopeResolver.NAME);
     assertObjectKind(declared.get("create_task_in_project"), "project_id", ProjectSpaceScopeResolver.NAME);
+    BOARD_READS.forEach(name -> assertObjectKind(declared.get(name), "project_id", ProjectSpaceScopeResolver.NAME));
+  }
+
+  /**
+   * A board's statistics, its undated tasks and its recent changes (EXO-94984)
+   * read one board of the call's space, with only the arguments that shape
+   * that board's answer: the statistics take nothing else, the undated tasks
+   * their limit and whether each carries its description, the recent changes
+   * the number of days. Each is a read and a schema property. Mutant: a
+   * declaration dropped, or an argument added to or removed from the accepted
+   * ones.
+   */
+  @Test
+  public void boardReadsTakeTheProjectAndTheirOwnArguments() {
+    Map<String, SimpleToolDefinition> declared = declaredTools();
+
+    assertEquals(List.of(), allowed(declared.get("get_project_statistics")));
+    assertEquals(List.of("limit", "include_description"), allowed(declared.get("list_unscheduled_tasks")));
+    assertEquals(List.of("days"), allowed(declared.get("list_project_activity_since")));
+    for (String name : BOARD_READS) {
+      SimpleToolDefinition tool = declared.get(name);
+      JsonNode properties = MAPPER.readTree(tool.getInputSchema()).path("properties");
+
+      assertTrue(name, McpToolSpaceScopeService.isReadTool(tool));
+      assertFalse(name, tool.isRequireApproval());
+      assertTrue(name, properties.has("project_id"));
+      allowed(tool).forEach(argument -> assertTrue(name + " takes " + argument, properties.has(argument)));
+    }
   }
 
   /**
@@ -453,6 +490,122 @@ public class TaskToolDefinitionSpaceScopeTest {
     project.setId(id);
     project.setManager(Set.of(managers));
     return project;
+  }
+
+  /**
+   * Through the real space scope check and the real
+   * {@value ProjectSpaceScopeResolver#NAME} resolver, a run limited to space
+   * 12 gives the statistics, the undated tasks and the recent changes of a
+   * board managed through space 12 (EXO-94984); the same call on a board of
+   * space 13 is refused with the message the task list gives on that board,
+   * the tool's name apart; and a board that doesn't exist, a personal board,
+   * an id that isn't one, no board at all or an argument the declaration
+   * doesn't accept is refused too. Mutants: a declaration dropped, its
+   * resolver renamed, its object argument changed, or an argument added to
+   * or removed from the accepted ones.
+   *
+   * @throws EntityNotFoundException never, the project service is a mock
+   */
+  @Test
+  public void boardReadsAreEnforcedUnderASpaceScope() throws EntityNotFoundException {
+    McpToolSpaceScopeService service = scopeServiceOfTwoSpaces();
+    ActingIdentity read = ActingIdentity.agent("support-desk", "SUPPORT_DESK", Origin.MENTION, 12L);
+    Map<String, SimpleToolDefinition> declared = declaredTools();
+    Map<String, String> inSpace = Map.of("get_project_statistics",
+                                         "{\"project_id\":7}",
+                                         "list_unscheduled_tasks",
+                                         "{\"project_id\":7,\"limit\":20,\"include_description\":true}",
+                                         "list_project_activity_since",
+                                         "{\"project_id\":7,\"days\":7}");
+    String taskListRefusal = refusal(() -> service.enforce("list_tasks", declared.get("list_tasks"), "{\"project_id\":8}", read));
+
+    for (String name : BOARD_READS) {
+      SimpleToolDefinition tool = declared.get(name);
+
+      assertEquals(name, inSpace.get(name), service.enforce(name, tool, inSpace.get(name), read));
+      String asString = inSpace.get(name).replace("\"project_id\":7", "\"project_id\":\"7\"");
+      assertEquals(name, asString, service.enforce(name, tool, asString, read));
+      String otherSpace = inSpace.get(name).replace("\"project_id\":7", "\"project_id\":8");
+      assertEquals(name,
+                   taskListRefusal.replace("'list_tasks'", "'" + name + "'"),
+                   refusal(() -> service.enforce(name, tool, otherSpace, read)));
+      for (String outside : List.of("{\"project_id\":9}",
+                                    "{\"project_id\":10}",
+                                    "{\"project_id\":0}",
+                                    "{\"project_id\":-7}",
+                                    "{\"project_id\":null}",
+                                    "{}",
+                                    "{\"project_id\":7,\"space_id\":13}",
+                                    "{\"project_id\":7,\"offset\":10}",
+                                    "{\"project_id\":7,\"project_id\":8}")) {
+        assertThrows(name + " " + outside, SpaceScopeRefusedException.class, () -> service.enforce(name, tool, outside, read));
+      }
+    }
+  }
+
+  /**
+   * Outside a run limited to a space (no identity, a person's chat, an
+   * external MCP client, a scheduled agent), the space scope check leaves a
+   * board's statistics, undated tasks and recent changes untouched, whatever
+   * space the board belongs to, as before EXO-94984: the tool's own view check is
+   * the only one. Mutant: the check refuses, or rewrites the arguments, when
+   * the call has no space scope.
+   *
+   * @throws EntityNotFoundException never, the project service is a mock
+   */
+  @Test
+  public void boardReadsAreUnchangedOutsideASpaceScope() throws EntityNotFoundException {
+    McpToolSpaceScopeService service = scopeServiceOfTwoSpaces();
+    Map<String, SimpleToolDefinition> declared = declaredTools();
+
+    for (ActingIdentity unscoped : new ActingIdentity[] { null,
+                                                          ActingIdentity.person("john", Origin.CHAT),
+                                                          ActingIdentity.external("john"),
+                                                          ActingIdentity.agent("support-desk", "SUPPORT_DESK", Origin.SCHEDULE) }) {
+      for (String name : BOARD_READS) {
+        for (String input : List.of("{\"project_id\":7}", "{\"project_id\":8}", "{\"project_id\":10,\"offset\":3}")) {
+          assertEquals(name + " " + input, input, service.enforce(name, declared.get(name), input, unscoped));
+        }
+      }
+    }
+  }
+
+  /**
+   * @return the space scope check, with the real project and task resolvers
+   *         over a project 7 managed through space 12, a project 8 managed
+   *         through space 13, a personal project 10 and no project 9
+   * @throws EntityNotFoundException never, the project service is a mock
+   */
+  @SuppressWarnings("unchecked")
+  private static McpToolSpaceScopeService scopeServiceOfTwoSpaces() throws EntityNotFoundException {
+    ProjectService projectService = mock(ProjectService.class);
+    SpaceService spaceService = mock(SpaceService.class);
+    TaskSpaceScopeResolver taskResolver = new TaskSpaceScopeResolver();
+    ReflectionTestUtils.setField(taskResolver, "spaceService", spaceService);
+    ProjectSpaceScopeResolver projectResolver = new ProjectSpaceScopeResolver();
+    ReflectionTestUtils.setField(projectResolver, "projectService", projectService);
+    ReflectionTestUtils.setField(projectResolver, "taskSpaceScopeResolver", taskResolver);
+    Space alpha = mock(Space.class);
+    when(alpha.getId()).thenReturn("12");
+    Space beta = mock(Space.class);
+    when(beta.getId()).thenReturn("13");
+    when(spaceService.getSpaceByGroupId("/spaces/alpha")).thenReturn(alpha);
+    when(spaceService.getSpaceByGroupId("/spaces/beta")).thenReturn(beta);
+    when(projectService.getProject(7L)).thenReturn(project(7L, "manager:/spaces/alpha"));
+    when(projectService.getProject(8L)).thenReturn(project(8L, "manager:/spaces/beta"));
+    when(projectService.getProject(9L)).thenThrow(new EntityNotFoundException(9L, ProjectDto.class));
+    when(projectService.getProject(10L)).thenReturn(project(10L, "john"));
+    ObjectProvider<SpaceScopeResolver> provider = mock(ObjectProvider.class);
+    when(provider.orderedStream()).thenAnswer(invocation -> Stream.of(projectResolver, taskResolver));
+    return new McpToolSpaceScopeService(provider);
+  }
+
+  /**
+   * @param call a call the space scope check must refuse
+   * @return the refusal's message
+   */
+  private static String refusal(ThrowingRunnable call) {
+    return assertThrows(SpaceScopeRefusedException.class, call).getMessage();
   }
 
   /**
