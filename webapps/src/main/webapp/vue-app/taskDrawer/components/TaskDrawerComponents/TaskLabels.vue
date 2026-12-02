@@ -292,11 +292,10 @@ export default {
      * of two labels with the same name: the chip's label is matched as the
      * object the field holds. The text typed in the field is dropped first,
      * since a label taken out while its name is typed there is kept
-     * (updateLabels). The selected chip is reset too, as the field's own chip
-     * removal does: a Backspace selects the last chip, and once a chip is
-     * gone the next Backspace would otherwise find no chip at that position
-     * and empty the field. The field reports the change through its input
-     * event, and updateLabels removes the label from the task from there.
+     * (updateLabels). The click then reaches the field, which unselects the
+     * chip a Backspace selected. The field reports the change through its
+     * input event, and updateLabels removes the label from the task from
+     * there.
      *
      * @param {object} label the label of the chip whose × was clicked
      * @returns {void}
@@ -304,7 +303,6 @@ export default {
     removeChip(label) {
       const combobox = this.$refs.selectLabel;
       combobox.internalSearch = null;
-      combobox.selectedIndex = -1;
       combobox.setValue(combobox.internalValue.filter(item => item !== label));
     },
 
