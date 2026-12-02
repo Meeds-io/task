@@ -172,12 +172,19 @@ export default {
     },
 
     /**
-     * Applies a change the user made in the field: a label removed by its ×,
-     * by the Backspace key or by typing its name again, and a label picked
-     * from the list. The field emits it only for the user's own changes,
-     * never when the labels are loaded or reset. The labels are compared as
-     * objects: two labels with the same name stay distinct. A typed label is
-     * still text here; the model watcher turns it into a label.
+     * Applies a change the user made in the field: a label removed by its ×
+     * or by the Backspace key, and a label picked from the list. The field
+     * emits it only for the user's own changes, never when the labels are
+     * loaded or reset. The labels are compared as objects: two labels with
+     * the same name stay distinct. A typed label is still text here; the
+     * model watcher turns it into a label.
+     *
+     * Typing the name of a label the field shows, then Enter, Tab or leaving
+     * the field, makes the field take that label out, as it matches labels
+     * by their names: the label is kept, and the typed text is dropped. The
+     * field tells it from a × by the text still typed when it reports the
+     * removal, so a × on a label whose name is typed in the field, not
+     * entered, keeps the label too.
      *
      * @param {Array} labels the labels the field now holds
      * @returns {void}
@@ -185,6 +192,12 @@ export default {
     updateLabels(labels) {
       const removedLabels = this.model.filter(label => label === Object(label) && !labels.includes(label));
       const pickedLabels = labels.filter(label => label === Object(label) && !this.model.includes(label));
+      const typedText = this.$refs.selectLabel && this.$refs.selectLabel.internalSearch;
+      if (removedLabels.length === 1 && !pickedLabels.length && typedText && removedLabels[0].text === typedText) {
+        // A new array makes the field show the labels it held again
+        this.model = [...this.model];
+        return;
+      }
       this.model = labels;
       removedLabels.forEach(label => this.removeLabel(label));
       pickedLabels.forEach(label => {
