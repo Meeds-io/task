@@ -194,16 +194,20 @@ export default {
      * a saved rename or colour gives this chip the stored label as a new
      * object; a label not stored yet is matched as the object the field
      * holds. The text typed in the field is dropped first: the labels field
-     * keeps a label taken out while its name is typed there. The field
-     * reports the change through its input event, as it does for the
-     * Backspace key, and the labels field deletes or forgets the label from
-     * there.
+     * keeps a label taken out while its name is typed there. The field's
+     * selected chip is reset too, as the field's own chip removal does: a
+     * Backspace selects the last chip, and once a chip is gone the next
+     * Backspace would otherwise find no chip at that position and empty the
+     * field. The field reports the change through its input event, as it
+     * does for the Backspace key, and the labels field deletes or forgets
+     * the label from there.
      *
      * @returns {void}
      */
     removeLabel() {
       this.displayActionMenu= false;
       this.parent.internalSearch = null;
+      this.parent.selectedIndex = -1;
       const removedLabel = this.item;
       this.parent.setValue(this.parent.internalValue.filter(label => (removedLabel.id ? label.id !== removedLabel.id : label !== removedLabel)));
     },

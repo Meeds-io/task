@@ -126,6 +126,9 @@ export default {
         const project = event.detail;
         this.model = [];
         this.getProjectLabels(project.id);
+      } else {
+        // A new project is offered no label typed for another one
+        this.items = [];
       }
     });
   },
