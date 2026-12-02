@@ -190,15 +190,19 @@ export default {
     /**
      * Takes this very label out of the field: the field's own selectItem
      * matches a label by its name, and would take out the first of two
-     * labels with the same name. The field reports the change through its
-     * input event, as it does for the Backspace key, and the labels field
-     * deletes or forgets the label from there.
+     * labels with the same name. A stored label is matched by its id, since
+     * a saved rename or colour gives this chip the stored label as a new
+     * object; a label not stored yet is matched as the object the field
+     * holds. The field reports the change through its input event, as it
+     * does for the Backspace key, and the labels field deletes or forgets
+     * the label from there.
      *
      * @returns {void}
      */
     removeLabel() {
       this.displayActionMenu= false;
-      this.parent.setValue(this.parent.internalValue.filter(label => label !== this.item));
+      const removedLabel = this.item;
+      this.parent.setValue(this.parent.internalValue.filter(label => (removedLabel.id ? label.id !== removedLabel.id : label !== removedLabel)));
     },
     closeLabelsList() {
       document.dispatchEvent(new CustomEvent('closeLabelsList'));
