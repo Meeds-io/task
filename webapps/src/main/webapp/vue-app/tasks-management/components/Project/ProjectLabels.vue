@@ -86,12 +86,6 @@ export default {
   },
   watch: {
     model(val, prev) {
-      // A chip a Backspace selected and that left the field by another way
-      // is unselected: the next Backspace would find no chip there and empty the field
-      const combobox = this.$refs.selectLabel;
-      if (combobox && combobox.selectedIndex >= val.length) {
-        combobox.selectedIndex = -1;
-      }
       if (val.length === prev.length) {
         this.search = null;
         return;
@@ -128,6 +122,7 @@ export default {
     });
     document.addEventListener('loadAllProjectLabels', event => {
       this.model = [];
+      this.unselectChip();
       if (event && event.detail) {
         const project = event.detail;
         this.model = [];
@@ -165,12 +160,29 @@ export default {
       this.$taskDrawerApi.getProjectLabels(projectId).then((labels) => {
         if (load === this.labelsLoad && this.project.id === projectId) {
           this.model = labels.map(label => this.toFieldLabel(label));
+          this.unselectChip();
         }
       }).finally(() => {
         if (load === this.labelsLoad) {
           this.labelsLoading = false;
         }
       });
+    },
+
+    /**
+     * Unselects the chip that a Backspace or the arrow keys selected in the
+     * field; the selection does not show. The field does it itself when it
+     * takes a chip out. A chip that leaves the field another way, or a list
+     * that is replaced, would leave the selection on another chip or past
+     * the last one, and the next Backspace would take out a label the user
+     * did not select, or every label.
+     *
+     * @returns {void}
+     */
+    unselectChip() {
+      if (this.$refs.selectLabel) {
+        this.$refs.selectLabel.selectedIndex = -1;
+      }
     },
 
     toFieldLabel(label) {
@@ -264,6 +276,7 @@ export default {
         });
         this.labelsRemovedWhileCreated = this.labelsRemovedWhileCreated.filter(item => item !== fieldLabel);
         this.model = this.model.filter(item => item !== fieldLabel);
+        this.unselectChip();
       });
     },
 
