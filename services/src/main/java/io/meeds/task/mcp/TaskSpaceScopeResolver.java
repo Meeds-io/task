@@ -34,6 +34,7 @@ import org.exoplatform.task.dto.TaskDto;
 import org.exoplatform.task.exception.EntityNotFoundException;
 import org.exoplatform.task.service.TaskService;
 
+import io.meeds.common.ContainerTransactional;
 import io.meeds.mcp.server.plugin.SpaceScopeResolver;
 
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +47,13 @@ import lombok.extern.slf4j.Slf4j;
  * outside the spaces or a second space among its managers, a space that no
  * longer exists and a missing task belong to no space. Participants are not
  * considered. Read as the system, for the space scope decision only.
+ * <p>
+ * The task, its status and its project are read in one persistence context
+ * ({@link ContainerTransactional}, not atomic: a read), opened here when the
+ * calling thread has none: a digital worker's run asks from a thread of its
+ * own, where the task entity would otherwise be read detached and its lazy
+ * fields would fail. A lookup that fails all the same is logged as a warning,
+ * since its "no space" answer refuses the call.
  */
 @Service("taskSpaceScopeResolver")
 @Profile("mcp-server")
@@ -82,7 +90,19 @@ public class TaskSpaceScopeResolver implements SpaceScopeResolver {
    *         fails
    */
   @Override
+  @ContainerTransactional
   public Long spaceOf(String objectId) {
+    return readSpaceOf(objectId);
+  }
+
+  /**
+   * The lookup of {@link #spaceOf(String)}, outside its persistence context:
+   * the un-advised seam the unit tests call.
+   *
+   * @param objectId the task id
+   * @return as {@link #spaceOf(String)}
+   */
+  Long readSpaceOf(String objectId) {
     if (!StringUtils.isNumeric(objectId)) {
       return null;
     }
@@ -94,7 +114,7 @@ public class TaskSpaceScopeResolver implements SpaceScopeResolver {
     } catch (EntityNotFoundException e) {
       return null;
     } catch (RuntimeException e) {
-      log.debug("The space of task '{}' couldn't be read", objectId, e);
+      log.warn("The space of task '{}' couldn't be read: a call limited to a space is refused on it", objectId, e);
       return null;
     }
   }
