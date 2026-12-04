@@ -111,8 +111,10 @@ export default {
   },
   created() {
     this.getProjects();
-    $(document).on('mousedown', () => {
-      if (this.$refs.select && this.$refs.select.isMenuActive) {
+    // The list is attached inside this component: a press inside it is not an
+    // outside press, and closing on it would hide the item before its click
+    $(document).on('mousedown', event => {
+      if (this.$refs.select?.isMenuActive && !this.$el.contains(event.target)) {
         window.setTimeout(() => {
           this.$refs.select.isMenuActive = false;
         }, 200);
