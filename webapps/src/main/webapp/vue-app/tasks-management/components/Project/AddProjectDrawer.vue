@@ -97,6 +97,7 @@
           <project-labels
             :project="project"
             @add-label="addLabelOnCreate"
+            @label-removed="removeLabelToAdd"
             @edit-label-on-create="editLabelBeforeCreate" />
         </div>
       </v-form>
@@ -169,9 +170,34 @@ export default {
     addLabelOnCreate(label){
       this.labelsToAdd.push(label);
     },
+    /**
+     * Forgets a label removed from the field before the project exists, so
+     * that creating the project adds only the labels the field still shows.
+     * The field reports the very label it removed: of two new labels with
+     * the same name, the other one stays.
+     *
+     * @param {object} label the label removed from the field
+     * @returns {void}
+     */
+    removeLabelToAdd(label) {
+      const index = this.labelsToAdd.indexOf(label);
+      if (index >= 0) {
+        this.labelsToAdd.splice(index, 1);
+      }
+    },
+    /**
+     * Renames a label before the project exists. The label is matched as
+     * the object the field holds, not by its name, so renaming one of two
+     * labels with the same name leaves the other one's name.
+     *
+     * @param {object} label the renamed label, its new name in text
+     * @returns {void}
+     */
     editLabelBeforeCreate(label){
-      const objIndex = this.labelsToAdd.findIndex((obj => obj.name === label.name));
-      this.labelsToAdd[objIndex].name = label.text;
+      const objIndex = this.labelsToAdd.indexOf(label);
+      if (objIndex >= 0) {
+        this.labelsToAdd[objIndex].name = label.text;
+      }
     },
     open(project) {
       if (project && project.id){
@@ -212,6 +238,8 @@ export default {
       } else {
         this.project=project;
         this.project.spaceName=eXo.env.portal.spaceName;
+        // A new project starts with no label: neither a cancelled panel's nor the previous creation's
+        this.labelsToAdd = [];
         this.manager=[];
         this.participator=[];
         this.projectInformation={
