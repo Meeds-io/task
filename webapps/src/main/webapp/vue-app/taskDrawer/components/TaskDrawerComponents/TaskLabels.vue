@@ -19,12 +19,13 @@
     <v-combobox
       id="labelInput"
       ref="selectLabel"
-      v-model="model"
+      :value="model"
       :filter="filter"
       :hide-no-data="!search"
       :items="items"
       :search-input.sync="search"
       :label="$t('label.tapLabel.name')"
+      :item-value="labelValue"
       attach
       class="pt-0 inputTaskLabel"
       hide-selected
@@ -33,8 +34,8 @@
       prepend-icon
       solo
       @click="openLabelsList()"
-      @change="search = ''"
-      @keyup.delete="onDeleteKeyPress()">
+      @input="updateLabels"
+      @change="search = ''">
       <template #prepend>
         <i class="uiIconTag uiIconBlue"></i>
       </template>
@@ -48,7 +49,7 @@
           </v-chip>
         </v-list-item>
       </template>
-      <template #selection="{ attrs, item, parent, selected }">
+      <template #selection="{ attrs, item, selected }">
         <v-chip
           v-if="item === Object(item)"
           v-bind="attrs"
@@ -62,16 +63,16 @@
             {{ item.text }}
           </span>
           <v-icon
-            v-if="item.canEdit"
+            v-if="item.canEdit && removable(item)"
             x-small
             class="pe-0"
-            @click="parent.selectItem(item);removeTaskFromLabel(item)">
+            @click="removeChip(item)">
             close
           </v-icon>
         </v-chip>
       </template>
       <template #item="{ item }">
-        <v-list-item @click="addTaskToLabel(item)">
+        <v-list-item @click="pickLabel(item)">
           <v-chip
             :color="`${item.color} lighten-3`"
             :outlined="!item.color"
@@ -99,9 +100,12 @@ export default {
     return {
       index: -1,
       items: [],
-      nonce: 1,
       model: [],
-      modelCopy: [],
+      labelsLoad: 0,
+      labelsReset: 0,
+      storedLabelIds: [],
+      labelChanges: {},
+      changesSaving: 0,
       x: 0,
       search: null,
       y: 0,
@@ -121,9 +125,8 @@ export default {
             name: v,
             canEdit: this.task.createdBy===this.currentUserName||this.task.status.project.canManage
           };
-          this.items.push(v);
-          this.nonce++;
           this.addTaskToLabel(v);
+          document.getElementById('labelInput').focus();
         }
         return v;
       });
@@ -159,16 +162,9 @@ export default {
     document.addEventListener('loadTaskLabels', event => {
       if (event && event.detail) {
         const task = event.detail;
-        this.model = [];
+        this.resetLabels();
         if (task?.id) {
-          this.getTaskLabels();
-          this.$taskDrawerApi.getTaskLabels(task.id).then((labels) => {
-            this.model = labels.map(function (el) {
-              const o = Object.assign({}, el);
-              o.text = o.name;
-              return o;
-            });
-          });
+          this.loadLabels(task.id);
         }
       }
     });
@@ -194,76 +190,298 @@ export default {
         });
       });
     },
+    /**
+     * Offers the labels of a project in the list, while the drawer's task is
+     * in that project.
+     *
+     * @param {number} projectId the project whose labels to offer
+     * @returns {void}
+     */
     getProjectLabels(projectId) {
       this.$taskDrawerApi.getProjectLabels(projectId).then((labels) => {
-        this.items = labels.map(function (el) {
-          const o = Object.assign({}, el);
-          o.text = o.name;
-          return o;
-        });
+        if (this.task?.status?.project?.id === projectId) {
+          this.items = labels.map(function (el) {
+            const o = Object.assign({}, el);
+            o.text = o.name;
+            return o;
+          });
+        }
       });
     },
-    getTaskLabels() {
-      this.$taskDrawerApi.getTaskLabels(this.task.id).then((labels) => {
-        this.model = labels.map(function (el) {
-          const o = Object.assign({}, el);
-          o.text = o.name;
-          return o;
-        });
-        this.modelCopy = this.model;
-      });
+
+    /**
+     * Tells the labels apart for the field (item-value): a stored label by
+     * its id, a label not stored yet as the object itself, so that text typed
+     * in the field never matches a label by its name.
+     *
+     * @param {object} label a label of the field or of its list
+     * @returns {number|object} what the field compares the label by
+     */
+    labelValue(label) {
+      return label.id || label;
     },
-    addTaskToLabel(label) {
-      if ( this.task?.id ) {
-        this.$taskDrawerApi.addTaskToLabel(this.task.id, label).then( () => {
-          this.$root.$emit('show-alert', {
-            type: 'success',
-            message: this.$t('alert.success.task.label')
-          });
-          this.getTaskLabels();
-        }).then( () => {
-          this.$root.$emit('update-task-labels',label,this.task.id);
-        }).catch(e => {
-          console.error('Error when updating task\'s labels', e);
-          this.$root.$emit('show-alert', {
-            type: 'error',
-            message: this.$t('alert.error')
-          });
-        });
-      } else {
-        document.dispatchEvent(new CustomEvent('labelListChanged', {detail: label}));
+
+    /**
+     * Empties the field when the drawer shows another task, or none. A load
+     * still running for the task shown before no longer applies, nor does a
+     * change sent for it (saveChange).
+     *
+     * @returns {void}
+     */
+    resetLabels() {
+      this.labelsLoad++;
+      this.labelsReset++;
+      this.storedLabelIds = [];
+      this.labelChanges = {};
+      this.model = [];
+      this.unselectChip();
+    },
+
+    /**
+     * Shows the labels stored on a task. Only the latest load applies: one
+     * started before the field was reset, or before a change of its labels
+     * was sent (saveChange), no longer does. Labels the field already shows
+     * are left as they are, and so is the chip a Backspace selected: a held
+     * Backspace goes on taking out the next chip.
+     *
+     * @param {number} taskId the task whose labels to show
+     * @returns {void}
+     */
+    loadLabels(taskId) {
+      const load = ++this.labelsLoad;
+      this.$taskDrawerApi.getTaskLabels(taskId).then((labels) => {
+        if (load !== this.labelsLoad) {
+          return;
+        }
+        this.storedLabelIds = labels.map(label => label.id);
+        if (!this.showsLabels(labels)) {
+          this.model = labels.map(label => ({...label, text: label.name}));
+          this.unselectChip();
+        }
+      }).catch(e => console.error('Error when getting task\'s labels', e));
+    },
+
+    showsLabels(labels) {
+      return labels.length === this.model.length
+          && labels.every((label, index) => ['id', 'name', 'color', 'canEdit'].every(key => label[key] === this.model[index][key]));
+    },
+
+    /**
+     * Sends a change of the task's labels. The ids of the labels stored on
+     * the task are kept from the last load and from each change saved, so
+     * that a label whose change failed is shown as stored, even when the
+     * labels cannot be read again (showStoredLabel). The changes of a label
+     * are followed together (labelChanges): it is shown as stored once none
+     * of them is waiting for its answer, since a change still being sent
+     * may yet change what is stored, and only when one of them failed, the
+     * field showing what the others saved. A change sent for the task the
+     * field showed before it was reset updates neither the kept ids nor the
+     * field. Once no other change is being sent, the labels stored on the
+     * drawer's task are shown: a label created from its typed name gets its
+     * stored id. A load started before the change no longer applies, as it
+     * may not include it.
+     *
+     * @param {object} label the label added or removed
+     * @param {boolean} adding whether the label is added to the task
+     * @param {Promise} request the request that adds or removes it
+     * @param {Function} onSaved called once the change is saved
+     * @returns {void}
+     */
+    saveChange(label, adding, request, onSaved) {
+      const reset = this.labelsReset;
+      const changes = (label.id && this.labelChanges[label.id]) || {sending: 0, failed: false};
+      if (label.id) {
+        this.labelChanges[label.id] = changes;
       }
-      this.model.push(label);
-      document.getElementById('labelInput').focus();
-    },
-    removeTaskFromLabel(item) {
-      this.$taskDrawerApi.removeTaskFromLabel(this.task.id, item.id).then( () => {
+      changes.sending++;
+      changes.label = label;
+      this.labelsLoad++;
+      this.changesSaving++;
+      request.then(() => {
         this.$root.$emit('show-alert', {
           type: 'success',
           message: this.$t('alert.success.task.label')
         });
-      }).then( () => {
-        this.$root.$emit('update-remove-task-labels',item.id,this.task.id);
+        if (label.id && reset === this.labelsReset) {
+          this.storedLabelIds = this.storedLabelIds.filter(id => id !== label.id);
+          if (adding) {
+            this.storedLabelIds.push(label.id);
+          }
+        }
+        onSaved();
       }).catch(e => {
         console.error('Error when updating task\'s labels', e);
         this.$root.$emit('show-alert', {
           type: 'error',
           message: this.$t('alert.error')
         });
+        changes.failed = true;
+      }).finally(() => {
+        changes.sending--;
+        if (!changes.sending) {
+          if (this.labelChanges[label.id] === changes) {
+            delete this.labelChanges[label.id];
+          }
+          if (changes.failed && reset === this.labelsReset) {
+            this.showStoredLabel(changes.label);
+          }
+        }
+        this.changesSaving--;
+        if (!this.changesSaving && this.task?.id) {
+          this.loadLabels(this.task.id);
+        }
+      });
+    },
+
+    /**
+     * Shows a label whose change failed as it is stored on the task: in the
+     * field when the task has it, out of it otherwise. A label not stored
+     * yet has no id, and the task does not have it. The field holds a label
+     * as the object its latest change was sent with: no load replaces the
+     * field's labels while a change is being sent, and a label it shows is
+     * not offered in the list.
+     *
+     * @param {object} label the label of the latest change that was sent
+     * @returns {void}
+     */
+    showStoredLabel(label) {
+      const stored = !!label.id && this.storedLabelIds.includes(label.id);
+      if (stored === this.model.includes(label)) {
+        return;
+      }
+      this.model = stored ? [...this.model, label] : this.model.filter(item => item !== label);
+      this.unselectChip();
+    },
+
+    /**
+     * Applies a change the user made in the field: a label removed by its ×
+     * or by the Backspace or Delete key, held or not, and a label typed in
+     * it. The field emits it only for the user's own changes, never when the
+     * labels are loaded or reset. It tells the labels apart by their ids, and
+     * a label not stored yet as the object itself (labelValue), so two labels
+     * with the same name stay distinct; the removed labels are found as the
+     * objects the field held.
+     *
+     * A label that cannot be taken off the task yet (removable) stays in
+     * its place in the field. A held Backspace goes on past it when it is
+     * the last chip; on another chip, the selection stays on it until the
+     * field unselects it, as a read-back or a failed change does when it
+     * changes the labels shown (unselectChip).
+     *
+     * A typed label is still text here; the model watcher turns it into a
+     * label and adds it, unless it is the name of a label the field shows:
+     * that label is kept, and the typed text is dropped. The field adds no
+     * other label: a label picked in the list is added by pickLabel.
+     *
+     * @param {Array} labels the labels the field now holds
+     * @returns {void}
+     */
+    updateLabels(labels) {
+      const removedLabels = this.model.filter(label => !labels.includes(label) && this.removable(label));
+      this.model = [
+        ...this.model.filter(label => !removedLabels.includes(label)),
+        ...labels.filter(label => label !== Object(label) && !this.model.some(shown => shown.text === label)),
+      ];
+      removedLabels.forEach(label => this.removeTaskFromLabel(label));
+    },
+
+    /**
+     * Tells whether a label can leave the field. A label typed for a task
+     * gets its id only once the field reads the task's labels back, as the
+     * request that creates it answers without it: until then it cannot be
+     * taken off the task, and its chip shows no ×. Before the task is
+     * created, any label can leave the field.
+     *
+     * @param {object} label a label the field shows
+     * @returns {boolean} whether the label can leave the field
+     */
+    removable(label) {
+      return !!label.id || !this.task?.id;
+    },
+
+    /**
+     * Takes the label of a chip's × out of the field, as the object the
+     * field holds. The click then reaches the field, which unselects the
+     * chip a Backspace selected. The field reports the change through its
+     * input event, and updateLabels removes the label from the task from
+     * there.
+     *
+     * @param {object} label the label of the chip whose × was clicked
+     * @returns {void}
+     */
+    removeChip(label) {
+      const combobox = this.$refs.selectLabel;
+      combobox.setValue(combobox.internalValue.filter(item => item !== label));
+    },
+
+    /**
+     * Unselects the chip that a Backspace or the arrow keys selected in the
+     * field. When a Backspace takes a chip out,
+     * the field keeps the selection on a chip still in the list, the next
+     * one, or the previous one when it took out the last, and drops it when
+     * no chip is left. A chip that leaves the field another way, or a list
+     * that is replaced, would leave the selection on another chip or past
+     * the last one, and the next Backspace would take out a label the user
+     * did not select, or every label.
+     *
+     * @returns {void}
+     */
+    unselectChip() {
+      if (this.$refs.selectLabel) {
+        this.$refs.selectLabel.selectedIndex = -1;
+      }
+    },
+
+    pickLabel(label) {
+      this.model = [...this.model, label];
+      this.addTaskToLabel(label);
+      document.getElementById('labelInput').focus();
+    },
+
+    /**
+     * Adds a label the field shows to the task, creating it when it was
+     * typed; the project's labels are then loaded again, so that the list
+     * offers the created label with its id. Before the task is created, the
+     * drawer keeps it, to add it once the task is created.
+     *
+     * @param {object} label the label added in the field
+     * @returns {void}
+     */
+    addTaskToLabel(label) {
+      if (this.task?.id) {
+        const taskId = this.task.id;
+        const projectId = this.task.status.project.id;
+        this.saveChange(label, true, this.$taskDrawerApi.addTaskToLabel(taskId, label), () => {
+          this.$root.$emit('update-task-labels', label, taskId);
+          if (!label.id) {
+            this.getProjectLabels(projectId);
+          }
+        });
+      } else {
+        document.dispatchEvent(new CustomEvent('labelListChanged', {detail: label}));
+      }
+    },
+
+    /**
+     * Removes a label that left the field from the task. Before the task is
+     * created, the drawer forgets it instead.
+     *
+     * @param {object} label the label that left the field
+     * @returns {void}
+     */
+    removeTaskFromLabel(label) {
+      if (!this.task?.id) {
+        this.$emit('label-removed', label);
+        return;
+      }
+      const taskId = this.task.id;
+      this.saveChange(label, false, this.$taskDrawerApi.removeTaskFromLabel(taskId, label.id), () => {
+        this.$root.$emit('update-remove-task-labels', label.id, taskId);
       });
     },
     openLabelsList() {
       this.$emit('labelsListOpened');
     },
-    onDeleteKeyPress() {
-      if (this.modelCopy.length > this.model.length) {
-        const deletedLabel = this.modelCopy.filter(itemA => !this.model.some(itemB => itemB.id === itemA.id));
-        if (deletedLabel.length > 0) {
-          this.removeTaskFromLabel(deletedLabel[0]);
-          this.modelCopy = this.model;
-        }
-      }
-    }
   }
 };
 </script>

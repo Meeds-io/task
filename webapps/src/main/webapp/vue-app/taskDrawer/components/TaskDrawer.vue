@@ -182,6 +182,7 @@
             <task-labels
               v-if="task && task.status && task.status.project"
               :task="task"
+              @label-removed="forgetLabelToAdd"
               @labelsListOpened="closePriority(); closeStatus(); closeProjectsList();closeTaskDates();closeAssignements()" />
           </div>
           <extension-registry-components
@@ -587,6 +588,9 @@ export default {
         return Promise.all(promises).then(() => task);
       }
     },
+    forgetLabelToAdd(label) {
+      this.labelsToAdd = this.labelsToAdd.filter(item => item !== label);
+    },
     addTask() {
       document.dispatchEvent(new CustomEvent('onAddTask'));
       this.task.description = this.taskDescription;
@@ -719,6 +723,7 @@ export default {
       this.taskStartDate= null;
       this.taskDueDate= null;
       this.taskPriority='NONE';
+      this.labelsToAdd = [];
       window.setTimeout(() => {
         document.dispatchEvent(new CustomEvent('loadTaskPriority', {
           detail: task
