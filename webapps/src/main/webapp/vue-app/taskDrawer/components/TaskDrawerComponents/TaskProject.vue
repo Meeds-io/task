@@ -111,8 +111,10 @@ export default {
   },
   created() {
     this.getProjects();
-    $(document).on('mousedown', () => {
-      if (this.$refs.select && this.$refs.select.isMenuActive) {
+    // The list is attached inside this component: a press inside it is not an
+    // outside press, and closing on it would hide the item before its click
+    $(document).on('mousedown', event => {
+      if (this.$refs.select?.isMenuActive && !this.$el.contains(event.target)) {
         window.setTimeout(() => {
           this.$refs.select.isMenuActive = false;
         }, 200);
@@ -156,6 +158,11 @@ export default {
         });
     },
     updateTaskProject(project) {
+      // A pick closes the list, as a single-choice select does: the projectModel
+      // watcher does not fire when the project picked is the current one
+      if (this.$refs.select) {
+        this.$refs.select.isMenuActive = false;
+      }
       this.$taskDrawerApi.getDefaultStatusByProjectId(project.id).then((status) => {
         this.task.status = status;
         this.updateTask();
