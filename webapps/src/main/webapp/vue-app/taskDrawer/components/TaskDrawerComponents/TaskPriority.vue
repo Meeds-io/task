@@ -74,8 +74,10 @@ export default {
     }
   },
   created() {
-    $(document).on('mousedown', () => {
-      if (this.$refs.selectPriority && this.$refs.selectPriority.isMenuActive) {
+    // The list is attached inside this component: a press inside it is not an
+    // outside press, and closing on it would hide the item before its click
+    $(document).on('mousedown', event => {
+      if (this.$refs.selectPriority?.isMenuActive && !this.$el.contains(event.target)) {
         window.setTimeout(() => {
           this.$refs.selectPriority.isMenuActive = false;
         }, 200);
