@@ -349,9 +349,9 @@ public class TaskToolDefinitionSpaceScopeTest {
   public void taskListIsEnforcedUnderASpaceScope() throws EntityNotFoundException {
     ProjectService projectService = mock(ProjectService.class);
     SpaceService spaceService = mock(SpaceService.class);
-    TaskSpaceScopeResolver taskResolver = new TaskSpaceScopeResolver();
+    TaskSpaceScopeResolver taskResolver = new UnadvisedSpaceScopeResolvers.UnadvisedTaskResolver();
     ReflectionTestUtils.setField(taskResolver, "spaceService", spaceService);
-    ProjectSpaceScopeResolver projectResolver = new ProjectSpaceScopeResolver();
+    ProjectSpaceScopeResolver projectResolver = new UnadvisedSpaceScopeResolvers.UnadvisedProjectResolver();
     ReflectionTestUtils.setField(projectResolver, "projectService", projectService);
     ReflectionTestUtils.setField(projectResolver, "taskSpaceScopeResolver", taskResolver);
     Space alpha = mock(Space.class);
@@ -416,7 +416,7 @@ public class TaskToolDefinitionSpaceScopeTest {
   public void taskWritesAreEnforcedUnderASpaceScope() throws EntityNotFoundException {
     TaskService taskService = mock(TaskService.class);
     SpaceService spaceService = mock(SpaceService.class);
-    TaskSpaceScopeResolver taskResolver = new TaskSpaceScopeResolver();
+    TaskSpaceScopeResolver taskResolver = new UnadvisedSpaceScopeResolvers.UnadvisedTaskResolver();
     ReflectionTestUtils.setField(taskResolver, "taskService", taskService);
     ReflectionTestUtils.setField(taskResolver, "spaceService", spaceService);
     Space alpha = mock(Space.class);
@@ -580,9 +580,9 @@ public class TaskToolDefinitionSpaceScopeTest {
   private static McpToolSpaceScopeService scopeServiceOfTwoSpaces() throws EntityNotFoundException {
     ProjectService projectService = mock(ProjectService.class);
     SpaceService spaceService = mock(SpaceService.class);
-    TaskSpaceScopeResolver taskResolver = new TaskSpaceScopeResolver();
+    TaskSpaceScopeResolver taskResolver = new UnadvisedSpaceScopeResolvers.UnadvisedTaskResolver();
     ReflectionTestUtils.setField(taskResolver, "spaceService", spaceService);
-    ProjectSpaceScopeResolver projectResolver = new ProjectSpaceScopeResolver();
+    ProjectSpaceScopeResolver projectResolver = new UnadvisedSpaceScopeResolvers.UnadvisedProjectResolver();
     ReflectionTestUtils.setField(projectResolver, "projectService", projectService);
     ReflectionTestUtils.setField(projectResolver, "taskSpaceScopeResolver", taskResolver);
     Space alpha = mock(Space.class);
