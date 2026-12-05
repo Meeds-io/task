@@ -42,10 +42,12 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import org.exoplatform.social.core.space.model.Space;
 import org.exoplatform.social.core.space.spi.SpaceService;
+import org.exoplatform.task.dto.CommentDto;
 import org.exoplatform.task.dto.ProjectDto;
 import org.exoplatform.task.dto.StatusDto;
 import org.exoplatform.task.dto.TaskDto;
 import org.exoplatform.task.exception.EntityNotFoundException;
+import org.exoplatform.task.service.CommentService;
 import org.exoplatform.task.service.ProjectService;
 import org.exoplatform.task.service.TaskService;
 
@@ -67,7 +69,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public class TaskToolDefinitionSpaceScopeTest {
 
-  private static final Set<String> TASK_READS    = Set.of("get_task_by_id", "list_task_comments_by_id");
+  private static final Set<String> TASK_READS    = Set.of("get_task_by_id",
+                                                          "list_task_comments_by_id",
+                                                          "get_project_id_by_task_id",
+                                                          "list_task_labels");
 
   private static final Set<String> TASK_WRITES   = Set.of("update_task_status",
                                                           "update_task_description",
@@ -108,7 +113,11 @@ public class TaskToolDefinitionSpaceScopeTest {
                                                           "add_project_label_to_task",
                                                           "remove_project_label_from_task",
                                                           "assign_task",
-                                                          "add_task_coworker");
+                                                          "add_task_coworker",
+                                                          "get_project_id_by_task_id",
+                                                          "list_task_labels",
+                                                          "search_tasks",
+                                                          "delete_task_comment");
 
   private static final JsonMapper  MAPPER        = JsonMapper.builder().build();
 
@@ -119,6 +128,7 @@ public class TaskToolDefinitionSpaceScopeTest {
                                                                        Map.entry("assign_task", "member"),
                                                                        Map.entry("complete_task", "member"),
                                                                        Map.entry("create_task_in_project", "member"),
+                                                                       Map.entry("delete_task_comment", "member"),
                                                                        Map.entry("remove_project_label_from_task", "member"),
                                                                        Map.entry("reopen_task", "member"),
                                                                        Map.entry("set_task_dates", "member"),
@@ -128,13 +138,15 @@ public class TaskToolDefinitionSpaceScopeTest {
                                                                        Map.entry("update_task_title", "member"));
 
   /**
-   * Exactly twenty-three task tools declare a space scope, each well formed for what
+   * Exactly twenty-seven task tools declare a space scope, each well formed for what
    * it is, a read or a write: the task tools by the task they reach and the
    * {@value TaskSpaceScopeResolver#NAME} resolver, the project lookup, the
    * project's tasks, statuses and labels, its statistics, its undated tasks
    * and its recent changes (EXO-94984) by the project and the
-   * {@value ProjectSpaceScopeResolver#NAME} resolver, and the
-   * project list by its space. A tool added, or one that stops declaring,
+   * {@value ProjectSpaceScopeResolver#NAME} resolver, the text search of a
+   * project's tasks by that project too, the deletion of a comment by the
+   * comment and the {@value TaskCommentSpaceScopeResolver#NAME} resolver
+   * (EXO-95280), and the project list by its space. A tool added, or one that stops declaring,
    * fails here, and every declared write keeps its approval.
    */
   @Test
@@ -143,7 +155,8 @@ public class TaskToolDefinitionSpaceScopeTest {
 
     assertEquals(DECLARED, declared.keySet());
     declared.forEach((name, tool) -> {
-      boolean write = TASK_WRITES.contains(name) || "create_task_in_project".equals(name);
+      boolean write = TASK_WRITES.contains(name) || "create_task_in_project".equals(name)
+          || "delete_task_comment".equals(name);
       SpaceScopeDeclaration scope = tool.getSpaceScope();
       assertNotNull(name, tool.getAnnotations());
       assertEquals(name, !write, McpToolSpaceScopeService.isReadTool(tool));
@@ -161,6 +174,8 @@ public class TaskToolDefinitionSpaceScopeTest {
     assertObjectKind(declared.get("list_tasks"), "project_id", ProjectSpaceScopeResolver.NAME);
     assertObjectKind(declared.get("create_task_in_project"), "project_id", ProjectSpaceScopeResolver.NAME);
     BOARD_READS.forEach(name -> assertObjectKind(declared.get(name), "project_id", ProjectSpaceScopeResolver.NAME));
+    assertObjectKind(declared.get("search_tasks"), "project_id", ProjectSpaceScopeResolver.NAME);
+    assertObjectKind(declared.get("delete_task_comment"), "comment_id", TaskCommentSpaceScopeResolver.NAME);
   }
 
   /**
@@ -280,6 +295,8 @@ public class TaskToolDefinitionSpaceScopeTest {
     assertEquals(List.of("label_id"), allowed(declared.get("remove_project_label_from_task")));
     assertEquals(List.of("username"), allowed(declared.get("assign_task")));
     assertEquals(List.of("username"), allowed(declared.get("add_task_coworker")));
+    assertEquals(List.of(), allowed(declared.get("get_project_id_by_task_id")));
+    assertEquals(List.of(), allowed(declared.get("list_task_labels")));
     TASK_READS.forEach(name -> assertTaskArgumentsAreProperties(declared.get(name)));
     TASK_WRITES.forEach(name -> assertTaskArgumentsAreProperties(declared.get(name)));
     assertFalse(allowed(declared.get("get_task_by_id")).contains("status_id"));
@@ -541,6 +558,113 @@ public class TaskToolDefinitionSpaceScopeTest {
         assertThrows(name + " " + outside, SpaceScopeRefusedException.class, () -> service.enforce(name, tool, outside, read));
       }
     }
+  }
+
+  /**
+   * Through the real space scope check and the real
+   * {@value ProjectSpaceScopeResolver#NAME} resolver, a run limited to space
+   * 12 searches the tasks of a project managed through space 12, with the
+   * words, the completed tasks and the limit (EXO-95280); a search with no
+   * project, which would span every task the asker can view, is refused, and
+   * so is one in a project of space 13, a personal project, a project that
+   * doesn't exist or an argument the declaration doesn't accept. Mutants: the
+   * declaration dropped, its resolver renamed, its object argument changed,
+   * or an accepted argument removed.
+   *
+   * @throws EntityNotFoundException never, the project service is a mock
+   */
+  @Test
+  public void taskSearchIsEnforcedUnderASpaceScope() throws EntityNotFoundException {
+    McpToolSpaceScopeService service = scopeServiceOfTwoSpaces();
+    ActingIdentity read = ActingIdentity.agent("support-desk", "SUPPORT_DESK", Origin.MENTION, 12L);
+    SimpleToolDefinition tool = declaredTools().get("search_tasks");
+    String inSpace = "{\"query\":\"renewal\",\"project_id\":7,\"include_completed\":true,\"limit\":20}";
+
+    assertTrue(McpToolSpaceScopeService.isReadTool(tool));
+    assertEquals(List.of("query", "include_completed", "limit"), allowed(tool));
+    JsonNode properties = MAPPER.readTree(tool.getInputSchema()).path("properties");
+    allowed(tool).forEach(argument -> assertTrue(argument, properties.has(argument)));
+    assertEquals(inSpace, service.enforce("search_tasks", tool, inSpace, read));
+    for (String outside : List.of("{\"query\":\"renewal\"}",
+                                  "{\"query\":\"renewal\",\"project_id\":8}",
+                                  "{\"query\":\"renewal\",\"project_id\":9}",
+                                  "{\"query\":\"renewal\",\"project_id\":10}",
+                                  "{\"query\":\"renewal\",\"project_id\":7,\"space_id\":12}",
+                                  "{\"query\":\"renewal\",\"project_id\":7,\"offset\":10}")) {
+      assertThrows(outside, SpaceScopeRefusedException.class, () -> service.enforce("search_tasks", tool, outside, read));
+    }
+  }
+
+  /**
+   * Through the real space scope check and the real
+   * {@value TaskCommentSpaceScopeResolver#NAME} and
+   * {@value TaskSpaceScopeResolver#NAME} resolvers, an approved proposal of a
+   * run limited to space 12 deletes a comment of a task of a project managed
+   * through space 12 (EXO-95280); the same call on a comment of a task of
+   * space 13, of a personal task, on a comment that doesn't exist, with an
+   * argument the declaration doesn't accept, or made by the run itself rather
+   * than approved, is refused. Mutants: the declaration dropped, its resolver
+   * renamed, its object argument changed, or the comment's task ignored.
+   *
+   * @throws EntityNotFoundException never, the task service is a mock
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  public void commentDeletionIsEnforcedUnderASpaceScope() throws EntityNotFoundException {
+    TaskService taskService = mock(TaskService.class);
+    SpaceService spaceService = mock(SpaceService.class);
+    CommentService commentService = mock(CommentService.class);
+    TaskSpaceScopeResolver taskResolver = new UnadvisedSpaceScopeResolvers.UnadvisedTaskResolver();
+    ReflectionTestUtils.setField(taskResolver, "taskService", taskService);
+    ReflectionTestUtils.setField(taskResolver, "spaceService", spaceService);
+    TaskCommentSpaceScopeResolver commentResolver = new UnadvisedSpaceScopeResolvers.UnadvisedCommentResolver();
+    ReflectionTestUtils.setField(commentResolver, "commentService", commentService);
+    ReflectionTestUtils.setField(commentResolver, "taskSpaceScopeResolver", taskResolver);
+    Space alpha = mock(Space.class);
+    when(alpha.getId()).thenReturn("12");
+    Space beta = mock(Space.class);
+    when(beta.getId()).thenReturn("13");
+    when(spaceService.getSpaceByGroupId("/spaces/alpha")).thenReturn(alpha);
+    when(spaceService.getSpaceByGroupId("/spaces/beta")).thenReturn(beta);
+    TaskDto inSpace = task(5L, project(7L, "manager:/spaces/alpha"));
+    TaskDto otherSpace = task(6L, project(8L, "manager:/spaces/beta"));
+    TaskDto personal = task(4L, null);
+    when(taskService.getTask(5L)).thenReturn(inSpace);
+    when(taskService.getTask(6L)).thenReturn(otherSpace);
+    when(taskService.getTask(4L)).thenReturn(personal);
+    when(commentService.getComment(50L)).thenReturn(comment(inSpace));
+    when(commentService.getComment(60L)).thenReturn(comment(otherSpace));
+    when(commentService.getComment(40L)).thenReturn(comment(personal));
+    ObjectProvider<SpaceScopeResolver> provider = mock(ObjectProvider.class);
+    when(provider.orderedStream()).thenAnswer(invocation -> Stream.of(taskResolver, commentResolver));
+    McpToolSpaceScopeService service = new McpToolSpaceScopeService(provider);
+    ActingIdentity proposal = ActingIdentity.agent("support-desk", "SUPPORT_DESK", Origin.PROPOSAL, 12L);
+    ActingIdentity run = ActingIdentity.agent("support-desk", "SUPPORT_DESK", Origin.MENTION, 12L);
+    SimpleToolDefinition tool = declaredTools().get("delete_task_comment");
+
+    assertFalse(McpToolSpaceScopeService.isReadTool(tool));
+    assertTrue(tool.isRequireApproval());
+    assertEquals(List.of(), allowed(tool));
+    assertTrue(MAPPER.readTree(tool.getInputSchema()).path("properties").has("comment_id"));
+    assertEquals("{\"comment_id\":50}", service.enforce("delete_task_comment", tool, "{\"comment_id\":50}", proposal));
+    assertThrows(SpaceScopeRefusedException.class,
+                 () -> service.enforce("delete_task_comment", tool, "{\"comment_id\":50}", run));
+    for (String outside : List.of("{\"comment_id\":60}",
+                                  "{\"comment_id\":40}",
+                                  "{\"comment_id\":70}",
+                                  "{\"comment_id\":50,\"task_id\":5}")) {
+      assertThrows(outside, SpaceScopeRefusedException.class, () -> service.enforce("delete_task_comment", tool, outside, proposal));
+    }
+  }
+
+  /**
+   * @param task the comment's task
+   * @return a comment of that task
+   */
+  private static CommentDto comment(TaskDto task) {
+    CommentDto comment = new CommentDto();
+    comment.setTask(task);
+    return comment;
   }
 
   /**
