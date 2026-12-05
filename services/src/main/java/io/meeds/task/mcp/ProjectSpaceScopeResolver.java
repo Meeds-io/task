@@ -27,6 +27,7 @@ import org.exoplatform.task.dto.ProjectDto;
 import org.exoplatform.task.exception.EntityNotFoundException;
 import org.exoplatform.task.service.ProjectService;
 
+import io.meeds.common.ContainerTransactional;
 import io.meeds.mcp.server.plugin.SpaceScopeResolver;
 
 import lombok.extern.slf4j.Slf4j;
@@ -37,7 +38,9 @@ import lombok.extern.slf4j.Slf4j;
  * managers of the project are roles of, as {@link TaskSpaceScopeResolver}
  * reads it for the tasks of that project. A project with no space, a missing
  * project, an id that isn't one and any failure belong to no space. Read as
- * the system, for the space scope decision only.
+ * the system, for the space scope decision only, in one persistence context
+ * ({@link ContainerTransactional}, not atomic: a read), so the project's
+ * managers load on a thread that holds none.
  */
 @Service("projectSpaceScopeResolver")
 @Profile("mcp-server")
@@ -70,7 +73,19 @@ public class ProjectSpaceScopeResolver implements SpaceScopeResolver {
    *         space, an id that isn't one, or a lookup that fails
    */
   @Override
+  @ContainerTransactional
   public Long spaceOf(String objectId) {
+    return readSpaceOf(objectId);
+  }
+
+  /**
+   * The lookup of {@link #spaceOf(String)}, outside its persistence context:
+   * the un-advised seam the unit tests call.
+   *
+   * @param objectId the project id
+   * @return as {@link #spaceOf(String)}
+   */
+  Long readSpaceOf(String objectId) {
     if (!StringUtils.isNumeric(objectId)) {
       return null;
     }
@@ -80,7 +95,7 @@ public class ProjectSpaceScopeResolver implements SpaceScopeResolver {
     } catch (EntityNotFoundException e) {
       return null;
     } catch (RuntimeException e) {
-      log.debug("The space of project '{}' couldn't be read", objectId, e);
+      log.warn("The space of project '{}' couldn't be read: a call limited to a space is refused on it", objectId, e);
       return null;
     }
   }

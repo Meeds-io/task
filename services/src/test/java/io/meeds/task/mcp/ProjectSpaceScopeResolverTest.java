@@ -70,9 +70,9 @@ public class ProjectSpaceScopeResolverTest {
    */
   @Before
   public void setUp() {
-    TaskSpaceScopeResolver taskResolver = new TaskSpaceScopeResolver();
+    TaskSpaceScopeResolver taskResolver = new UnadvisedSpaceScopeResolvers.UnadvisedTaskResolver();
     ReflectionTestUtils.setField(taskResolver, "spaceService", spaceService);
-    resolver = new ProjectSpaceScopeResolver();
+    resolver = new UnadvisedSpaceScopeResolvers.UnadvisedProjectResolver();
     ReflectionTestUtils.setField(resolver, "projectService", projectService);
     ReflectionTestUtils.setField(resolver, "taskSpaceScopeResolver", taskResolver);
     Space alpha = space("12");
