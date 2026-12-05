@@ -266,7 +266,8 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false
-      }
+      },
+      "space_scope": { "object_arg": "task_id", "resolver": "task" }
     },
     {
       "name": "list_task_comments_by_id",
@@ -1022,6 +1023,7 @@
         "idempotentHint": true,
         "openWorldHint": false
       },
+      "space_scope": { "object_arg": "comment_id", "resolver": "task_comment", "space_role": "member" },
       "require_approval": true
     },
     {
@@ -1040,7 +1042,8 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false
-      }
+      },
+      "space_scope": { "object_arg": "task_id", "resolver": "task" }
     },
     {
       "name": "update_project_label",
@@ -1094,7 +1097,7 @@
           },
           "project_id": {
             "type": "integer",
-            "description": "The project whose tasks are searched; none for every task the user can view."
+            "description": "The project whose tasks are searched; none for every task the user can view. Required when the call is limited to a space: give a project of that space, as list_projects lists them, and search each project of the space in turn."
           },
           "include_completed": {
             "type": "boolean",
@@ -1112,7 +1115,8 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false
-      }
+      },
+      "space_scope": { "object_arg": "project_id", "resolver": "project", "allowed_args": ["query", "include_completed", "limit"] }
     }
   ]
 }
