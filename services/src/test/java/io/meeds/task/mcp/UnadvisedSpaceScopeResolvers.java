@@ -46,4 +46,12 @@ final class UnadvisedSpaceScopeResolvers {
     }
   }
 
+  /** The task comment resolver, read through its un-advised lookup. */
+  static class UnadvisedCommentResolver extends TaskCommentSpaceScopeResolver {
+    @Override
+    public Long spaceOf(String objectId) {
+      return readSpaceOf(objectId);
+    }
+  }
+
 }
