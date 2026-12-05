@@ -62,7 +62,7 @@ public class TaskSpaceScopeResolverTest {
   private SpaceService         spaceService;
 
   @InjectMocks
-  private TaskSpaceScopeResolver resolver;
+  private UnadvisedSpaceScopeResolvers.UnadvisedTaskResolver resolver;
 
   /**
    * Gives the resolver spaces for two groups, one of them gone.
