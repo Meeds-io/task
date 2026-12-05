@@ -1803,7 +1803,7 @@ public class TestTaskDAO extends AbstractTest {
     Identity reader = new Identity("reader");
 
     TaskQuery undated = new TaskQuery();
-    undated.setAccessible(reader);
+    undated.setAccessible(reader, projectIdsNaming(reader));
     undated.setCompleted(false);
     undated.setWithoutDueDate();
     Map<String, Long> counts = tDAO.countTasksByProject(undated)
@@ -1812,7 +1812,7 @@ public class TestTaskDAO extends AbstractTest {
     assertEquals(Map.of("Alpha", 2L, "Beta", 1L), counts);
 
     TaskQuery open = new TaskQuery();
-    open.setAccessible(reader);
+    open.setAccessible(reader, projectIdsNaming(reader));
     open.setCompleted(false);
     open.setProjectIds(List.of(alpha.getProject().getId(), beta.getProject().getId()));
     Map<String, Long> openCounts = tDAO.countTasksByProject(open)
@@ -1855,7 +1855,7 @@ public class TestTaskDAO extends AbstractTest {
     Identity reader = new Identity("reader");
 
     TaskQuery high = new TaskQuery();
-    high.setAccessible(reader);
+    high.setAccessible(reader, projectIdsNaming(reader));
     high.setCompleted(false);
     high.setShownPriority(Priority.HIGH);
     assertEquals(Set.of(alphaHigh.getId(), alphaHighShared.getId(), betaHigh.getId(), personalHigh.getId()), foundIds(high));
@@ -1866,7 +1866,7 @@ public class TestTaskDAO extends AbstractTest {
     assertEquals(Map.of("Alpha", 2L, "Beta", 1L), counts);
 
     TaskQuery none = new TaskQuery();
-    none.setAccessible(reader);
+    none.setAccessible(reader, projectIdsNaming(reader));
     none.setCompleted(false);
     none.setShownPriority(Priority.NONE);
     assertEquals(Set.of(alphaNone.getId(), alphaUnset.getId()), foundIds(none));
@@ -1926,7 +1926,7 @@ public class TestTaskDAO extends AbstractTest {
     daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(mine, alphaTwo));
     daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(mine, personal));
     TaskQuery open = new TaskQuery();
-    open.setAccessible(new Identity("reader"));
+    open.setAccessible(new Identity("reader"), projectIdsNaming(new Identity("reader")));
     open.setCompleted(false);
 
     assertEquals(Map.of("To do", 3L, "Done", 1L), byKey(tDAO.countTasksByGroup(open, TaskGrouping.STATUS)));
@@ -1971,7 +1971,7 @@ public class TestTaskDAO extends AbstractTest {
     newPriorityCard("alpha one", alpha, "reader", Priority.NORMAL);
     tDAO.create(newTaskInstance("personal", "", "reader"));
     TaskQuery none = new TaskQuery();
-    none.setAccessible(new Identity("reader"));
+    none.setAccessible(new Identity("reader"), projectIdsNaming(new Identity("reader")));
     none.setProjectIds(Collections.emptyList());
 
     assertEquals(0, foundIds(none).size());
@@ -1992,7 +1992,7 @@ public class TestTaskDAO extends AbstractTest {
     newPriorityCard("taken part in", newReaderBoard("Other", "reader"), "reader", Priority.NORMAL);
     tDAO.create(newTaskInstance("personal", "", "reader"));
     TaskQuery query = new TaskQuery();
-    query.setAccessible(new Identity("reader"));
+    query.setAccessible(new Identity("reader"), projectIdsNaming(new Identity("reader")));
     query.setManagedBy(List.of("reader"));
 
     assertEquals(Set.of(managed.getId()), foundIds(query));
@@ -2061,6 +2061,23 @@ public class TestTaskDAO extends AbstractTest {
 
     assertEquals(1, found.length);
     assertEquals(lastMinute.getId(), found[0].getId());
+  }
+
+  /**
+   * The boards naming a user by id, as manager or participant, which the
+   * accessibility condition selects by identifier: none of this test's boards
+   * belongs to a space, so each one grants the user its right, as
+   * {@code ProjectUtil#getProjectIdsNamingUser} reads it.
+   *
+   * @param user the user
+   * @return the identifiers of the boards naming the user
+   */
+  private List<Long> projectIdsNaming(Identity user) {
+    ProjectQuery query = new ProjectQuery();
+    query.setMembership(Collections.singletonList(user.getUserId()));
+    return Arrays.stream(ListUtil.load(daoHandler.getProjectHandler().findProjects(query), 0, -1))
+                 .map(Project::getId)
+                 .toList();
   }
 
   /**
@@ -2188,7 +2205,7 @@ public class TestTaskDAO extends AbstractTest {
     Identity reader = new Identity("reader");
 
     TaskQuery accessible = new TaskQuery();
-    accessible.setAccessible(reader);
+    accessible.setAccessible(reader, projectIdsNaming(reader));
     accessible.setOrderBy(Arrays.asList(new OrderBy.DESC("id")));
     TaskQuery onBoards = accessible.clone();
     onBoards.setOnBoards();

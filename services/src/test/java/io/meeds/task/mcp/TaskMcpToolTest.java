@@ -4127,8 +4127,6 @@ public class TaskMcpToolTest {
     when(taskService.getMentionedUsers(77L)).thenReturn(Collections.emptySet());
     TaskDto ownTask = mockTask();
     when(ownTask.getAssignee()).thenReturn(USER);
-    // the own task stays as the user's assignment, not as a mention
-    when(taskService.getMentionedUsers(TASK_ID)).thenReturn(Collections.emptySet());
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(Arrays.asList(departedTask, ownTask));
     when(taskService.countTasks(any())).thenReturn(2);
 

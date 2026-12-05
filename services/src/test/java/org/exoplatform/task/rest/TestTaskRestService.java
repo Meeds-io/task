@@ -1255,8 +1255,10 @@ public class TestTaskRestService {
     ConversationState.setCurrent(new ConversationState(new Identity("root")));
     TaskDto matched = new TaskDto();
     matched.setId(10);
+    matched.setCreatedBy("root");
     TaskDto other = new TaskDto();
     other.setId(20);
+    other.setCreatedBy("root");
     io.meeds.social.search.model.SearchFieldMatches line = new io.meeds.social.search.model.SearchFieldMatches("icon", "tooltip", List.of(), 0, "");
     when(taskService.searchTasksByKeyword(argThat(filter -> filter != null && "Northwind".equals(filter.getTerm())),
                                           any(),
