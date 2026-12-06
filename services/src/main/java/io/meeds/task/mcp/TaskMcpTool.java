@@ -200,6 +200,9 @@ public class TaskMcpTool implements McpToolPlugin {
                                                           "%s must be a date such as 2026-10-14, or a date and time such as "
                                                               + "2026-10-14T09:00:00+02:00, not '%s'";
 
+  private static final String           MSG_PROJECT_MEMBER_NOT_A_USER   =
+                                                                      "Parameter 'username': '%s' is not the name of a user. This tool adds users to a project, not groups or memberships. Pass the username of the user to add.";
+
   private static final String           MSG_SPACE_PROJECT_PARTICIPANT   =
                                                                     "Task project with identifier '%s' belongs to the space '%s', and no participant can be added by name to a project of a space. The user '%s' has no access to the project.";
 
@@ -1571,6 +1574,8 @@ public class TaskMcpTool implements McpToolPlugin {
     username = username != null && username.startsWith("@") ? username.substring(1) : username;
     if (StringUtils.isBlank(username)) {
       throw new IllegalArgumentException("Parameter 'username' is mandatory");
+    } else if (add && isMembershipShaped(username)) {
+      throw new IllegalArgumentException(MSG_PROJECT_MEMBER_NOT_A_USER.formatted(username));
     }
     ProjectDto project = getEditableProject(projectId);
     Space space = getProjectSpace(project);
@@ -1620,6 +1625,17 @@ public class TaskMcpTool implements McpToolPlugin {
                                                                                  username,
                                                                                  listName));
     }
+  }
+
+  /**
+   * @param username the name a tool call gives for a user to add to a project
+   * @return true when it is a membership ({@code <role>:<group>}) or a group
+   *         ({@code /spaces/team}), which a project's managers and
+   *         participants hold beside the names of users, and not the name of
+   *         a user
+   */
+  private static boolean isMembershipShaped(String username) {
+    return username.indexOf(':') > -1 || username.startsWith("/");
   }
 
   private boolean canViewProject(ProjectDto project, String username) {

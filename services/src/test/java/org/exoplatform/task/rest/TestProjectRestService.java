@@ -87,6 +87,8 @@ import org.mockito.ArgumentCaptor;
 
 @RunWith(MockitoJUnitRunner.class)
 public class TestProjectRestService {
+  private static final long PROJECT_ID = 11L;
+
   @Mock
   TaskService    taskService;
 
@@ -885,6 +887,132 @@ public class TestProjectRestService {
     assertEquals(Set.of("john", "manager:/platform/administrators"), stored.getValue().getManager());
     assertEquals(Set.of("member:/platform/users", "mary"), stored.getValue().getParticipator());
     verifyNoInteractions(spaceService);
+  }
+
+  @Test
+  public void testUpdateProjectAddingManagerGroupOfASpaceIsRefusedToANonMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary"));
+    givenSpace("/spaces/s", false);
+    ProjectDto update = newProjectDto(Set.of("john", "manager:/spaces/s"), Set.of("mary"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    verify(projectService, never()).updateProjectNoReturn(any(ProjectDto.class));
+  }
+
+  @Test
+  public void testUpdateProjectAddingParticipantGroupOfASpaceIsRefusedToANonMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary"));
+    givenSpace("/spaces/s", false);
+    ProjectDto update = newProjectDto(Set.of("john"), Set.of("mary", "member:/spaces/s"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    verify(projectService, never()).updateProjectNoReturn(any(ProjectDto.class));
+  }
+
+  @Test
+  public void testUpdateProjectAddingGroupOfNoSpaceUnderSpacesIsRefusedLikeANonMemberOne() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary"));
+    // no space has this group
+    ProjectDto update = newProjectDto(Set.of("john"), Set.of("mary", "member:/spaces/unknown"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    verify(projectService, never()).updateProjectNoReturn(any(ProjectDto.class));
+  }
+
+  @Test
+  public void testUpdateProjectMovingAnEntryOfASpaceFromParticipantsToManagersIsRefusedToANonMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary", "member:/spaces/s"));
+    givenSpace("/spaces/s", false);
+    ProjectDto update = newProjectDto(Set.of("john", "member:/spaces/s"), Set.of("mary"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    verify(projectService, never()).updateProjectNoReturn(any(ProjectDto.class));
+  }
+
+  @Test
+  public void testUpdateProjectAddingGroupsOfASpaceIsAllowedToAMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary"));
+    givenSpace("/spaces/s", true);
+    ProjectDto update = newProjectDto(Set.of("john", "manager:/spaces/s"), Set.of("mary", "member:/spaces/s"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    ProjectDto saved = capturedUpdatedProject();
+    assertEquals(Set.of("john", "manager:/spaces/s"), saved.getManager());
+    assertEquals(Set.of("mary", "member:/spaces/s"), saved.getParticipator());
+  }
+
+  @Test
+  public void testUpdateProjectKeepingAnEntryOfASpaceTheProjectAlreadyNamesIsAllowedToANonMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary", "member:/spaces/s"));
+    givenSpace("/spaces/s", false);
+    ProjectDto update = newProjectDto(Set.of("john"), Set.of("mary", "member:/spaces/s", "paul"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    assertEquals(Set.of("mary", "member:/spaces/s", "paul"), capturedUpdatedProject().getParticipator());
+  }
+
+  @Test
+  public void testUpdateProjectRemovingAnEntryOfASpaceIsAllowedToANonMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary", "member:/spaces/s"));
+    givenSpace("/spaces/s", false);
+    ProjectDto update = newProjectDto(Set.of("john"), Set.of("mary"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    assertEquals(Set.of("mary"), capturedUpdatedProject().getParticipator());
+  }
+
+  @Test
+  public void testUpdateProjectWithGroupsOutsideTheSpacesIsUnchanged() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary"));
+    ProjectDto update = newProjectDto(Set.of("john", "manager:/platform/administrators"), Set.of("mary", "member:/platform/users"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    ProjectDto saved = capturedUpdatedProject();
+    assertEquals(Set.of("john", "manager:/platform/administrators"), saved.getManager());
+    assertEquals(Set.of("mary", "member:/platform/users"), saved.getParticipator());
+    verifyNoInteractions(spaceService);
+  }
+
+  /**
+   * Stores the project the update applies to, which the user manages by name.
+   * Stubs are lenient since the update stops at the first check it fails.
+   */
+  private void givenStoredProject(Set<String> managers, Set<String> participators) throws Exception {
+    ProjectDto stored = newProjectDto(managers, participators);
+    stored.setId(PROJECT_ID);
+    lenient().when(projectService.getProject(PROJECT_ID)).thenReturn(stored);
+    lenient().when(projectService.getManager(PROJECT_ID)).thenReturn(managers);
+    lenient().when(projectService.getParticipator(PROJECT_ID)).thenReturn(participators);
+  }
+
+  private ProjectDto capturedUpdatedProject() {
+    ArgumentCaptor<ProjectDto> saved = ArgumentCaptor.forClass(ProjectDto.class);
+    verify(projectService).updateProjectNoReturn(saved.capture());
+    return saved.getValue();
   }
 
   /**
