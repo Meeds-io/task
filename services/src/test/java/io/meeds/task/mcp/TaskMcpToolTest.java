@@ -540,7 +540,7 @@ public class TaskMcpToolTest {
   @Test
   public void addProjectLabelToTaskShouldDelegateToLabelService() throws Exception {// NOSONAR
     TaskDto task = mockTask();
-    LabelDto label = mock(LabelDto.class);
+    LabelDto label = personalLabel(USER);
 
     when(taskService.getTask(TASK_ID)).thenReturn(task);
     when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
@@ -603,6 +603,77 @@ public class TaskMcpToolTest {
     when(labelService.getLabel(97L)).thenReturn(noProjectLabel);
 
     for (long labelId : new long[] { 98L, 97L }) {
+      assertThrows(ObjectNotFoundException.class, () -> tool.addProjectLabelToTask(TASK_ID, labelId));
+      assertThrows(ObjectNotFoundException.class, () -> tool.removeProjectLabelFromTask(TASK_ID, labelId));
+    }
+    verify(labelService, never()).addTaskToLabel(any(), anyLong());
+    verify(labelService, never()).removeTaskFromLabel(any(), anyLong());
+  }
+
+  /**
+   * A task in no project takes the personal labels of the current user: those
+   * that belong to no project and to the current user.
+   * Mutants: the owner comparison inverted, the check removed for such a task.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void personalLabelOfTheCurrentUserIsPutOnAndTakenOffATaskOfNoProject() throws Exception {// NOSONAR
+    TaskDto task = mockTask();
+    when(taskService.getTask(TASK_ID)).thenReturn(task);
+    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    LabelDto label = personalLabel(USER);
+    when(labelService.getLabel(99L)).thenReturn(label);
+
+    tool.addProjectLabelToTask(TASK_ID, 99L);
+    tool.removeProjectLabelFromTask(TASK_ID, 99L);
+
+    verify(labelService).addTaskToLabel(task, 99L);
+    verify(labelService).removeTaskFromLabel(task, 99L);
+  }
+
+  /**
+   * A label of a project is refused on a task in no project, as it is on a
+   * task of another project. The label's owner is the current user, who
+   * created it, so its project is the only reason of the refusal.
+   * Mutants: the check removed for such a task, the project test removed.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void labelOfAProjectIsRefusedOnATaskOfNoProject() throws Exception {// NOSONAR
+    TaskDto task = mockTask();
+    when(taskService.getTask(TASK_ID)).thenReturn(task);
+    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    LabelDto projectLabel = projectLabel(PROJECT_ID);
+    lenient().when(projectLabel.getUsername()).thenReturn(USER);
+    when(labelService.getLabel(98L)).thenReturn(projectLabel);
+
+    assertThrows(ObjectNotFoundException.class, () -> tool.addProjectLabelToTask(TASK_ID, 98L));
+    assertThrows(ObjectNotFoundException.class, () -> tool.removeProjectLabelFromTask(TASK_ID, 98L));
+    verify(labelService, never()).addTaskToLabel(any(), anyLong());
+    verify(labelService, never()).removeTaskFromLabel(any(), anyLong());
+  }
+
+  /**
+   * The personal label of another user, or one with no owner, is refused on a
+   * task in no project: it belongs to no project, so its owner is the only
+   * reason of the refusal.
+   * Mutants: the owner test removed, its null guard removed.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void personalLabelOfAnotherUserIsRefusedOnATaskOfNoProject() throws Exception {// NOSONAR
+    TaskDto task = mockTask();
+    when(taskService.getTask(TASK_ID)).thenReturn(task);
+    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    LabelDto otherUsersLabel = personalLabel(OTHER_USER);
+    LabelDto labelWithNoOwner = personalLabel(null);
+    when(labelService.getLabel(96L)).thenReturn(otherUsersLabel);
+    when(labelService.getLabel(95L)).thenReturn(labelWithNoOwner);
+
+    for (long labelId : new long[] { 96L, 95L }) {
       assertThrows(ObjectNotFoundException.class, () -> tool.addProjectLabelToTask(TASK_ID, labelId));
       assertThrows(ObjectNotFoundException.class, () -> tool.removeProjectLabelFromTask(TASK_ID, labelId));
     }
@@ -3913,6 +3984,17 @@ public class TaskMcpToolTest {
 
     assertEquals(1, result.getLastUpdatedTasks().size());
     assertEquals(1, result.getOtherUncompletedTasks().size());
+  }
+
+  /**
+   * @param username the owner of the label
+   * @return a label of no project owned by that user
+   */
+  private LabelDto personalLabel(String username) {
+    LabelDto label = mock(LabelDto.class);
+    lenient().when(label.getProject()).thenReturn(null);
+    lenient().when(label.getUsername()).thenReturn(username);
+    return label;
   }
 
   /**

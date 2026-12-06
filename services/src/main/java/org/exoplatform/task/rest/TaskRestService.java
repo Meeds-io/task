@@ -756,8 +756,9 @@ public class TaskRestService implements ResourceContainer {
     if (!TaskUtil.hasEditPermission(taskService,task)) {
       return Response.status(Response.Status.FORBIDDEN).build();
     }
+      ProjectDto project;
       try {
-        ProjectDto project = task.getStatus() == null || task.getStatus().getProject() == null ? null : projectService.getProject(task.getStatus().getProject().getId());
+        project = task.getStatus() == null || task.getStatus().getProject() == null ? null : projectService.getProject(task.getStatus().getProject().getId());
         if (project == null) {
           return Response.status(Response.Status.NOT_FOUND).build();
         }
@@ -774,6 +775,14 @@ public class TaskRestService implements ResourceContainer {
       LabelDto label = labelService.createLabel(addedLabel);
       labelService.addTaskToLabel(task, label.getId());
     } else {// Add a task to an existing label
+      // Only a label of the task's own project: a label that does not exist and
+      // a label of another project are answered alike
+      LabelDto storedLabel = labelService.getLabel(addedLabel.getId());
+      if (storedLabel == null
+          || storedLabel.getProject() == null
+          || storedLabel.getProject().getId() != project.getId()) {
+        return Response.status(Response.Status.NOT_FOUND).build();
+      }
       labelService.addTaskToLabel(task, addedLabel.getId());
     }
     return Response.ok(addedLabel).build();
