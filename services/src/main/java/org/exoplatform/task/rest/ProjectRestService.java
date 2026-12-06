@@ -62,7 +62,9 @@ import javax.annotation.security.RolesAllowed;
 import javax.ws.rs.*;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
+import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Path("/projects")
 @Tag(name = "/projects", description = "Managing tasks")
@@ -70,6 +72,8 @@ import java.util.*;
 public class ProjectRestService implements ResourceContainer {
 
   private static final Log LOG = ExoLogger.getLogger(ProjectRestService.class);
+
+  private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}");
 
   private TaskService      taskService;
 
@@ -839,11 +843,12 @@ public class ProjectRestService implements ResourceContainer {
    * rule a project created under a space is held to: the user is a member of
    * the space. A manager or participant entry ({@code <role>:<group>}) naming
    * a group under {@code /spaces/} gives the project to that space, so the
-   * group must be the one of an existing space the user is a member of. A
-   * group under {@code /spaces/} that is no space's group is refused as well,
-   * so that a refusal does not tell a space the user can't see from one that
-   * doesn't exist. Entries naming a user or a group outside the spaces are
-   * not concerned.
+   * group must be the one of an existing space the user is a member of, as
+   * the space itself holds it: a group written in another form, which a lookup
+   * may still resolve to a space, is refused. A group under {@code /spaces/}
+   * that is no space's group is refused as well, so that a refusal does not
+   * tell a space the user can't see from one that doesn't exist. Entries
+   * naming a user or a group outside the spaces are not concerned.
    *
    * @param username the user creating or updating the project
    * @param managers the manager entries given for the project
@@ -857,14 +862,31 @@ public class ProjectRestService implements ResourceContainer {
     for (String entry : entries) {
       int index = entry == null ? -1 : entry.indexOf(':');
       String groupId = index < 0 ? null : entry.substring(index + 1);
-      if (groupId != null && groupId.startsWith(SpaceUtils.SPACE_GROUP_PREFIX)) {
+      if (groupId != null && isUnderSpacesInAnyForm(groupId)) {
         Space space = spaceService.getSpaceByGroupId(groupId);
-        if (space == null || !spaceService.isMember(space, username)) {
+        if (space == null || !groupId.equals(space.getGroupId()) || !spaceService.isMember(space, username)) {
           return false;
         }
       }
     }
     return true;
+  }
+
+  /**
+   * Tells whether a group is under {@code /spaces/} once written in its plain
+   * form (letters without case, accents, marks or the sharp s), since the
+   * project's lists are compared with the groups without regard to the form
+   * they are written in.
+   *
+   * @param groupId the group of an entry
+   * @return true when the group, so written, starts with {@code /spaces/}
+   */
+  private static boolean isUnderSpacesInAnyForm(String groupId) {
+    String plain = COMBINING_MARKS.matcher(Normalizer.normalize(groupId, Normalizer.Form.NFKD)).replaceAll("");
+    return plain.replace("\u00df", "s")
+                .replace("\u1e9e", "s")
+                .toLowerCase(Locale.ROOT)
+                .startsWith(SpaceUtils.SPACE_GROUP_PREFIX);
   }
 
   /**
