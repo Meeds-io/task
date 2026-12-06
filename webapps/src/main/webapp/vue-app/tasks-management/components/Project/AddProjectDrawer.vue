@@ -330,7 +330,7 @@ export default {
               if (participator_el.providerId !=='space') {
                 projects.participator.push(participator_el.remoteId);
               } else {
-                projects.participator.push(`member:/spaces/${participator_el.remoteId}`);
+                projects.participator.push(`member:${participator_el.groupId}`);
               }
             });
           }

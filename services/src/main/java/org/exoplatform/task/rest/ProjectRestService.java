@@ -422,6 +422,8 @@ public class ProjectRestService implements ResourceContainer {
               participator.put("id", "space:" + spaceP.getPrettyName());
               participator.put("remoteId", spaceP.getPrettyName());
               participator.put("providerId", "space");
+              // the project names the space by its group, which a rename of the space leaves as it was
+              participator.put("groupId", spaceP.getGroupId());
               JSONObject profile = new JSONObject();
               profile.put("fullName", spaceP.getDisplayName());
               profile.put("originalName", spaceP.getPrettyName());
