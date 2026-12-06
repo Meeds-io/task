@@ -671,6 +671,31 @@ public class TestProjectRestService {
   }
 
   @Test
+  public void testGetProjectByIdGivesTheGroupOfTheSpacesAmongItsParticipants() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    ProjectDto project = new ProjectDto();
+    project.setId(1);
+    project.setManager(Set.of("john"));
+    when(projectService.getProject(1L)).thenReturn(project);
+    when(projectService.getParticipator(1L)).thenReturn(new HashSet<>(Set.of("member:/spaces/s")));
+    // a space renamed after its group was given: the pretty name is no longer the group's last segment
+    Space space = new Space();
+    space.setId(3);
+    space.setGroupId("/spaces/s");
+    space.setPrettyName("renamed");
+    space.setDisplayName("Renamed");
+    space.setMembers(new String[0]);
+    when(spaceService.getSpaceByGroupId("/spaces/s")).thenReturn(space);
+
+    Response response = projectRestService.getProjectById(1, true);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    JSONObject participant = new JSONObject((String) response.getEntity()).getJSONArray("participatorsDetail").getJSONObject(0);
+    assertEquals("renamed", participant.getString("remoteId"));
+    assertEquals("/spaces/s", participant.getString("groupId"));
+  }
+
+  @Test
   public void testCreateProject() throws Exception {
     // Given
     ProjectRestService projectRestService = new ProjectRestService(taskService,
