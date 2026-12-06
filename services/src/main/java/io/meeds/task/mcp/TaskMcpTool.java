@@ -1092,24 +1092,27 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * Comments on a task the current user can access. Every user the text
-   * mentions is notified, so in a call limited to a space each one must be a
-   * member or a super manager of that space.
+   * Comments on a task the current user may comment on, by the rule of the
+   * task's comment endpoints: the task's edit right (its creator, assignee
+   * and coworkers, the members of its project and the platform
+   * administrators), which is narrower than the right to see it. Every user
+   * the text mentions is notified, so in a call limited to a space each one
+   * must be a member or a super manager of that space.
    *
    * @param taskId the task
    * @param text the comment, which may mention users
    * @return the comment
    * @throws ObjectNotFoundException when the task doesn't exist
-   * @throws IllegalAccessException when the current user can't access the
-   *           task, or, in a call limited to a space, the text mentions a user
-   *           who is neither a member nor a super manager of it
+   * @throws IllegalAccessException when the current user may not comment on
+   *           the task, or, in a call limited to a space, the text mentions a
+   *           user who is neither a member nor a super manager of it
    */
   @SneakyThrows
   public TaskCommentModel addTaskComment(long taskId, String text) throws ObjectNotFoundException, IllegalAccessException {
     TaskDto task = getTask(taskId);
     if (task == null) {
       throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
+    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
       throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId,
                                                                          getCurrentUserName()));
     }
