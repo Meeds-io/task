@@ -246,6 +246,8 @@ public class TaskMcpToolTest {
   @Mock
   private Identity                currentIdentity;
 
+  private TaskAclPlugin           taskAclPlugin;
+
   private TaskMcpTool             tool;
 
   @Before
@@ -332,7 +334,7 @@ public class TaskMcpToolTest {
   public void assignTaskWhenTargetUserDoesNotExistShouldThrowException() throws Exception {// NOSONAR
     TaskDto task = mockTask();
     when(taskService.getTask(TASK_ID)).thenReturn(task);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(userAcl.getUserIdentity("john")).thenReturn(null);
 
     tool.assignTask(TASK_ID, OTHER_USER);
@@ -345,7 +347,7 @@ public class TaskMcpToolTest {
 
     when(taskService.getTask(TASK_ID)).thenReturn(task);
     when(userAcl.getUserIdentity("john")).thenReturn(johnIdentity);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), "john")).thenReturn(true);
     when(taskService.updateTask(task)).thenReturn(task);
 
@@ -373,7 +375,7 @@ public class TaskMcpToolTest {
     Space space = mock(Space.class);
     when(taskService.getTask(TASK_ID)).thenReturn(task);
     when(userAcl.getUserIdentity(OTHER_USER)).thenReturn(johnIdentity);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), OTHER_USER)).thenReturn(true);
     lenient().when(taskService.updateTask(task)).thenReturn(task);
     when(spaceService.getSpaceById(12L)).thenReturn(space);
@@ -423,7 +425,6 @@ public class TaskMcpToolTest {
     CommentDto comment = mock(CommentDto.class);
     when(taskService.getTask(TASK_ID)).thenReturn(task);
     when(userAcl.getUserIdentity(OTHER_USER)).thenReturn(johnIdentity);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), OTHER_USER)).thenReturn(true);
     when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(taskService.updateTask(task)).thenReturn(task);
@@ -452,6 +453,7 @@ public class TaskMcpToolTest {
 
     when(taskService.getTask(TASK_ID)).thenReturn(task);
     when(userAcl.getUserIdentity(USER)).thenReturn(currentIdentity);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(taskService.updateTask(task)).thenReturn(task);
 
@@ -469,7 +471,7 @@ public class TaskMcpToolTest {
     when(task.getCoworker()).thenReturn(null);
     when(taskService.getTask(TASK_ID)).thenReturn(task);
     when(userAcl.getUserIdentity("john")).thenReturn(johnIdentity);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), "john")).thenReturn(true);
     when(taskService.updateTask(task)).thenReturn(task);
 
@@ -545,7 +547,7 @@ public class TaskMcpToolTest {
     LabelDto label = mock(LabelDto.class);
 
     when(taskService.getTask(TASK_ID)).thenReturn(task);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(labelService.getLabel(99L)).thenReturn(label);
 
     tool.addProjectLabelToTask(TASK_ID, 99L);
@@ -558,7 +560,7 @@ public class TaskMcpToolTest {
     TaskDto task = mockTask();
 
     when(taskService.getTask(TASK_ID)).thenReturn(task);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(labelService.getLabel(99L)).thenReturn(null);
 
     tool.addProjectLabelToTask(TASK_ID, 99L);
@@ -574,7 +576,7 @@ public class TaskMcpToolTest {
   public void labelOfTheTaskProjectIsPutOnAndTakenOffTheTask() throws Exception {// NOSONAR
     TaskDto task = mockTaskWithProject();
     when(taskService.getTask(TASK_ID)).thenReturn(task);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     LabelDto label = projectLabel(PROJECT_ID);
     when(labelService.getLabel(99L)).thenReturn(label);
 
@@ -598,7 +600,7 @@ public class TaskMcpToolTest {
   public void labelOfAnotherProjectIsRefusedOnATaskOfAProject() throws Exception {// NOSONAR
     TaskDto task = mockTaskWithProject();
     when(taskService.getTask(TASK_ID)).thenReturn(task);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     LabelDto otherProjectLabel = projectLabel(PROJECT_ID + 1);
     LabelDto noProjectLabel = mock(LabelDto.class);
     when(labelService.getLabel(98L)).thenReturn(otherProjectLabel);
@@ -694,7 +696,7 @@ public class TaskMcpToolTest {
     when(task.getStatus()).thenReturn(currentStatus);
 
     when(taskService.getTask(TASK_ID)).thenReturn(task);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(statusService.getStatus(8L)).thenReturn(newStatus);
 
     tool.updateTaskStatus(TASK_ID, 8L);
@@ -2277,21 +2279,10 @@ public class TaskMcpToolTest {
     when(comment.getComment()).thenReturn(COMMENT);
     when(comment.getCreatedTime()).thenReturn(new Date());
     when(comment.getAuthor()).thenReturn(USER);
-    TaskAclPlugin aclPlugin = new TaskAclPlugin();
-    ReflectionTestUtils.setField(aclPlugin, "taskService", taskService);
-    Identity[] viewer = new Identity[1];
-    lenient().when(userAcl.hasAccessPermission(eq(TaskAclPlugin.OBJECT_TYPE), anyString(), eq(USER)))
-             .thenAnswer(invocation -> aclPlugin.hasPermission(invocation.getArgument(1),
-                                                               TaskAclPlugin.VIEW_PERMISSION_TYPE,
-                                                               viewer[0]));
-    lenient().when(userAcl.hasEditPermission(eq(TaskAclPlugin.OBJECT_TYPE), anyString(), eq(USER)))
-             .thenAnswer(invocation -> aclPlugin.hasPermission(invocation.getArgument(1),
-                                                               TaskAclPlugin.EDIT_PERMISSION_TYPE,
-                                                               viewer[0]));
+    Identity[] viewer = givenTheTaskRuleOfThePlugin();
 
-    viewer[0] = new Identity(USER, List.of(new MembershipEntry(SPACE_GROUP_ID, "member")));
-    assertTrue(aclPlugin.hasPermission(String.valueOf(TASK_ID), TaskAclPlugin.VIEW_PERMISSION_TYPE, viewer[0]));
-    assertFalse(aclPlugin.hasPermission(String.valueOf(TASK_ID), TaskAclPlugin.EDIT_PERMISSION_TYPE, viewer[0]));
+    viewer[0] = aViewerWhoMayNotEdit();
+    assertMayViewButNotEdit(viewer[0]);
     IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.addTaskComment(TASK_ID, COMMENT));
     assertEquals("Task with identifier '12' is not accessible for user 'root'", refused.getMessage());
     verify(commentService, never()).addComment(any(), any(), any());
@@ -2302,7 +2293,7 @@ public class TaskMcpToolTest {
     verify(commentService, times(1)).addComment(task, USER, COMMENT);
 
     task.setCreatedBy("mary");
-    viewer[0] = new Identity(USER, List.of(new MembershipEntry(SPACE_GROUP_ID, "manager")));
+    viewer[0] = aManagerOfTheProject();
     runWithDateFormatMockResult(() -> tool.addTaskComment(TASK_ID, COMMENT));
     verify(commentService, times(2)).addComment(task, USER, COMMENT);
 
@@ -2310,6 +2301,150 @@ public class TaskMcpToolTest {
     when(taskService.getCoworker(TASK_ID)).thenReturn(Set.of(USER));
     runWithDateFormatMockResult(() -> tool.addTaskComment(TASK_ID, COMMENT));
     verify(commentService, times(3)).addComment(task, USER, COMMENT);
+  }
+
+  /**
+   * A task is assigned by the rule the task's update endpoint judges its
+   * changes by, the task's edit right, not by the right to see it. A user who
+   * may see a task of a space project and not edit it is refused the
+   * assignment, to another user and to the current user, with the answer a
+   * user who can't reach the task gets; a manager of the project assigns it.
+   * The tool's ACL answers by the real {@link TaskAclPlugin}. Mutants: the
+   * view right checked instead of the edit right, the check always
+   * refusing, the refusal naming the assignee instead of the current user.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aTaskIsAssignedByItsEditRuleNotByItsViewRule() throws Exception {// NOSONAR
+    TaskDto task = aTaskTheCurrentUserMayViewButNotEdit();
+    Identity[] viewer = givenTheTaskRuleOfThePlugin();
+    when(userAcl.getUserIdentity(OTHER_USER)).thenReturn(mock(Identity.class));
+    when(userAcl.getUserIdentity(USER)).thenReturn(currentIdentity);
+    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), OTHER_USER)).thenReturn(true);
+    when(taskService.updateTask(task)).thenReturn(task);
+
+    viewer[0] = aViewerWhoMayNotEdit();
+    assertMayViewButNotEdit(viewer[0]);
+    IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.assignTask(TASK_ID, OTHER_USER));
+    assertEquals("Task with identifier '12' is not accessible for user 'root'", refused.getMessage());
+    assertThrows(IllegalAccessException.class, () -> tool.assignTaskToMe(TASK_ID));
+    verify(task, never()).setAssignee(any());
+    verify(taskService, never()).updateTask(any());
+
+    viewer[0] = aManagerOfTheProject();
+    runWithDateFormatMockResult(() -> tool.assignTask(TASK_ID, OTHER_USER));
+    verify(task).setAssignee(OTHER_USER);
+    runWithDateFormatMockResult(() -> tool.assignTaskToMe(TASK_ID));
+    verify(task).setAssignee(USER);
+    verify(taskService, times(2)).updateTask(task);
+  }
+
+  /**
+   * A coworker is added by the task's edit right, not by the right to see
+   * the task, as the assignment is, and the refusal names the current user.
+   * Mutants: the view right checked instead of the edit right, the refusal
+   * naming the coworker instead of the current user.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aCoworkerIsAddedByTheEditRuleNotByTheViewRule() throws Exception {// NOSONAR
+    TaskDto task = aTaskTheCurrentUserMayViewButNotEdit();
+    Identity[] viewer = givenTheTaskRuleOfThePlugin();
+    when(userAcl.getUserIdentity(OTHER_USER)).thenReturn(mock(Identity.class));
+    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), OTHER_USER)).thenReturn(true);
+    when(taskService.updateTask(task)).thenReturn(task);
+
+    viewer[0] = aViewerWhoMayNotEdit();
+    assertMayViewButNotEdit(viewer[0]);
+    IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.addTaskCoworker(TASK_ID, OTHER_USER));
+    assertEquals("Task with identifier '12' is not accessible for user 'root'", refused.getMessage());
+    verify(task, never()).setCoworker(any());
+    verify(taskService, never()).updateTask(any());
+
+    viewer[0] = aManagerOfTheProject();
+    runWithDateFormatMockResult(() -> tool.addTaskCoworker(TASK_ID, OTHER_USER));
+    verify(task).setCoworker(Collections.singleton(OTHER_USER));
+    verify(taskService).updateTask(task);
+  }
+
+  /**
+   * A task changes status by the task's edit right, not by the right to see
+   * it, as the assignment is. Mutant: the view right checked instead of the
+   * edit right.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aTaskChangesStatusByItsEditRuleNotByItsViewRule() throws Exception {// NOSONAR
+    TaskDto task = aTaskTheCurrentUserMayViewButNotEdit();
+    Identity[] viewer = givenTheTaskRuleOfThePlugin();
+    ProjectDto project = task.getStatus().getProject();
+    StatusDto newStatus = mock(StatusDto.class);
+    when(newStatus.getProject()).thenReturn(project);
+    when(statusService.getStatus(8L)).thenReturn(newStatus);
+
+    viewer[0] = aViewerWhoMayNotEdit();
+    assertMayViewButNotEdit(viewer[0]);
+    assertThrows(IllegalAccessException.class, () -> tool.updateTaskStatus(TASK_ID, 8L));
+    verify(task, never()).setStatus(any());
+    verify(taskService, never()).updateTask(any());
+
+    viewer[0] = aManagerOfTheProject();
+    tool.updateTaskStatus(TASK_ID, 8L);
+    verify(task).setStatus(newStatus);
+    verify(taskService).updateTask(task);
+  }
+
+  /**
+   * A label is put on a task by the task's edit right, not by the right to
+   * see the task, as the assignment is. A user who may see a task of a space
+   * project and not edit it is refused, and nothing is written; a manager of
+   * the project puts the label on. Mutant: the view right checked instead of
+   * the edit right.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aLabelIsPutOnATaskByItsEditRuleNotByItsViewRule() throws Exception {// NOSONAR
+    TaskDto task = aTaskTheCurrentUserMayViewButNotEdit();
+    Identity[] viewer = givenTheTaskRuleOfThePlugin();
+    LabelDto label = projectLabel(PROJECT_ID);
+    when(labelService.getLabel(99L)).thenReturn(label);
+
+    viewer[0] = aViewerWhoMayNotEdit();
+    assertMayViewButNotEdit(viewer[0]);
+    assertThrows(IllegalAccessException.class, () -> tool.addProjectLabelToTask(TASK_ID, 99L));
+    verify(labelService, never()).addTaskToLabel(any(), anyLong());
+
+    viewer[0] = aManagerOfTheProject();
+    tool.addProjectLabelToTask(TASK_ID, 99L);
+    verify(labelService).addTaskToLabel(task, 99L);
+  }
+
+  /**
+   * A label is taken off a task by the task's edit right, not by the right
+   * to see the task, as it is put on. Mutant: the view right checked instead
+   * of the edit right.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aLabelIsTakenOffATaskByItsEditRuleNotByItsViewRule() throws Exception {// NOSONAR
+    TaskDto task = aTaskTheCurrentUserMayViewButNotEdit();
+    Identity[] viewer = givenTheTaskRuleOfThePlugin();
+    LabelDto label = projectLabel(PROJECT_ID);
+    when(labelService.getLabel(99L)).thenReturn(label);
+
+    viewer[0] = aViewerWhoMayNotEdit();
+    assertMayViewButNotEdit(viewer[0]);
+    assertThrows(IllegalAccessException.class, () -> tool.removeProjectLabelFromTask(TASK_ID, 99L));
+    verify(labelService, never()).removeTaskFromLabel(any(), anyLong());
+
+    viewer[0] = aManagerOfTheProject();
+    tool.removeProjectLabelFromTask(TASK_ID, 99L);
+    verify(labelService).removeTaskFromLabel(task, 99L);
   }
 
   /**
@@ -2389,7 +2524,7 @@ public class TaskMcpToolTest {
     LabelDto label = projectLabel(PROJECT_ID);
 
     when(taskService.getTask(TASK_ID)).thenReturn(task);
-    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(labelService.getLabel(99L)).thenReturn(label);
 
     tool.removeProjectLabelFromTask(TASK_ID, 99L);
@@ -4057,6 +4192,64 @@ public class TaskMcpToolTest {
     lenient().when(commentService.getLastComment(TASK_ID)).thenReturn(null);
     lenient().when(commentService.countComments(TASK_ID)).thenReturn(0);
     return task;
+  }
+
+  /**
+   * A task of a project of the space {@link #SPACE_GROUP_ID}, whose managers
+   * are the space's and whose only participator is another user, who created
+   * it, is its assignee and has no coworker: the current user may see it,
+   * whoever they are, and may edit it only as a manager of the project.
+   *
+   * @return the task, which the task service returns
+   */
+  @SneakyThrows
+  private TaskDto aTaskTheCurrentUserMayViewButNotEdit() {
+    TaskDto task = mockTaskWithProject();
+    ProjectDto project = new ProjectDto();
+    project.setId(PROJECT_ID);
+    project.setManager(new HashSet<>(List.of(SPACE_MANAGERS)));
+    project.setParticipator(new HashSet<>(List.of("mary")));
+    lenient().when(task.getStatus().getProject()).thenReturn(project);
+    lenient().when(task.getAssignee()).thenReturn("mary");
+    lenient().when(task.getCreatedBy()).thenReturn("mary");
+    when(taskService.getTask(TASK_ID)).thenReturn(task);
+    lenient().when(taskService.getCoworker(TASK_ID)).thenReturn(Collections.emptySet());
+    return task;
+  }
+
+  /**
+   * Makes the tool's ACL answer for the current user by the real
+   * {@link TaskAclPlugin}, over the real task and project rules, judging the
+   * identity the returned holder carries when the tool asks.
+   *
+   * @return the holder of the identity the plugin judges
+   */
+  private Identity[] givenTheTaskRuleOfThePlugin() {
+    taskAclPlugin = new TaskAclPlugin();
+    ReflectionTestUtils.setField(taskAclPlugin, "taskService", taskService);
+    Identity[] viewer = new Identity[1];
+    lenient().when(userAcl.hasAccessPermission(eq(TaskAclPlugin.OBJECT_TYPE), anyString(), eq(USER)))
+             .thenAnswer(invocation -> taskAclPlugin.hasPermission(invocation.getArgument(1),
+                                                                   TaskAclPlugin.VIEW_PERMISSION_TYPE,
+                                                                   viewer[0]));
+    lenient().when(userAcl.hasEditPermission(eq(TaskAclPlugin.OBJECT_TYPE), anyString(), eq(USER)))
+             .thenAnswer(invocation -> taskAclPlugin.hasPermission(invocation.getArgument(1),
+                                                                   TaskAclPlugin.EDIT_PERMISSION_TYPE,
+                                                                   viewer[0]));
+    return viewer;
+  }
+
+  private Identity aViewerWhoMayNotEdit() {
+    return new Identity(USER, List.of(new MembershipEntry(SPACE_GROUP_ID, "member")));
+  }
+
+  private Identity aManagerOfTheProject() {
+    return new Identity(USER, List.of(new MembershipEntry(SPACE_GROUP_ID, "manager")));
+  }
+
+  private void assertMayViewButNotEdit(Identity user) {
+    assertTrue(taskAclPlugin.hasPermission(String.valueOf(TASK_ID), TaskAclPlugin.VIEW_PERMISSION_TYPE, user));
+    assertFalse(taskAclPlugin.hasPermission(String.valueOf(TASK_ID), TaskAclPlugin.EDIT_PERMISSION_TYPE, user));
   }
 
   @SneakyThrows
