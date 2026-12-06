@@ -36,6 +36,7 @@ import org.exoplatform.services.security.Identity;
 import org.exoplatform.social.core.identity.provider.OrganizationIdentityProvider;
 import org.exoplatform.social.core.manager.IdentityManager;
 import org.exoplatform.social.core.profile.ProfileFilter;
+import org.exoplatform.social.core.space.SpaceUtils;
 import org.exoplatform.social.core.space.model.Space;
 import org.exoplatform.social.core.space.spi.SpaceService;
 import org.exoplatform.social.core.identity.SpaceMemberFilterListAccess.Type;
@@ -573,6 +574,10 @@ public class ProjectRestService implements ResourceContainer {
             paticipator.add(name);
           });
         }
+        if (!isMemberOfSpacesNamedBy(currentUser, managers, paticipator)) {
+          LOG.warn("User {} attempts to create a project shared with the group of a space they are not a member of", currentUser);
+          return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
         project = ProjectUtil.newProjectInstanceDto(projectDto.getName(), description, managers, paticipator);
       } else {
         project = ProjectUtil.newProjectInstanceDto(projectDto.getName(), description, currentUser);
@@ -821,6 +826,39 @@ public class ProjectRestService implements ResourceContainer {
       LOG.error("Can't get Project Participants {}", idProject, e);
       return Response.serverError().entity(e.getMessage()).build();
     }
+  }
+
+  /**
+   * Applies, to the managers and participants a client gives a new project,
+   * the rule a project created under a space is held to: the creator is a
+   * member of the space. A manager or participant entry
+   * ({@code <role>:<group>}) naming a group under {@code /spaces/} gives the
+   * project to that space, so the group must be the one of an existing space
+   * the user is a member of. A group under {@code /spaces/} that is no
+   * space's group is refused as well, so that a refusal does not tell a space
+   * the user can't see from one that doesn't exist. Entries naming a user or
+   * a group outside the spaces are not concerned.
+   *
+   * @param username the user creating the project
+   * @param managers the manager entries given for the project
+   * @param participators the participant entries given for the project
+   * @return true when every space group the entries name is the group of a
+   *         space the user is a member of
+   */
+  private boolean isMemberOfSpacesNamedBy(String username, Set<String> managers, Set<String> participators) {
+    Set<String> entries = new HashSet<>(managers);
+    entries.addAll(participators);
+    for (String entry : entries) {
+      int index = entry == null ? -1 : entry.indexOf(':');
+      String groupId = index < 0 ? null : entry.substring(index + 1);
+      if (groupId != null && groupId.startsWith(SpaceUtils.SPACE_GROUP_PREFIX)) {
+        Space space = spaceService.getSpaceByGroupId(groupId);
+        if (space == null || !spaceService.isMember(space, username)) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   private void addParticipantToUserList(JSONArray usersJsonArray,

@@ -26,10 +26,13 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -728,6 +731,207 @@ public class TestProjectRestService {
     response = projectRestService.createProject(projectDto);
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
 
+  }
+
+  @Test
+  public void testCreateProjectWithGroupsOfASpaceIsRefusedToANonMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenSpace("/spaces/s", false);
+    ProjectDto given = newProjectDto(Set.of("john", "manager:/spaces/s"), Set.of("member:/spaces/s"));
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectWithManagerGroupOfASpaceIsRefusedToANonMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenSpace("/spaces/s", false);
+    ProjectDto given = newProjectDto(Set.of("john", "manager:/spaces/s"), Set.of());
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectWithParticipantGroupOfASpaceIsRefusedToANonMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenSpace("/spaces/s", false);
+    ProjectDto given = newProjectDto(Set.of("john"), Set.of("member:/spaces/s"));
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectWithAnySpaceMembershipTypeIsRefusedToANonMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenSpace("/spaces/s", false);
+    ProjectDto given = newProjectDto(Set.of("john"), Set.of("*:/spaces/s"));
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectWithGroupOfNoSpaceUnderSpacesIsRefusedLikeANonMemberOne() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    // no space has this group, nor the group below one
+    ProjectDto unknownSpace = newProjectDto(Set.of("john"), Set.of("member:/spaces/unknown"));
+    ProjectDto groupBelowSpace = newProjectDto(Set.of("john", "manager:/spaces/s/team"), Set.of());
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), projectRestService.createProject(unknownSpace).getStatus());
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), projectRestService.createProject(groupBelowSpace).getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectNamingTwoSpacesIsRefusedWhenTheUserIsMemberOfTheFirstOnly() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenSpace("/spaces/a", true);
+    givenSpace("/spaces/b", false);
+    ProjectDto given = newProjectDto(Set.of("john", "manager:/spaces/a"), Set.of("member:/spaces/a", "member:/spaces/b"));
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectNamingTwoSpacesIsRefusedWhenTheUserIsMemberOfTheSecondOnly() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenSpace("/spaces/a", false);
+    givenSpace("/spaces/b", true);
+    ProjectDto given = newProjectDto(Set.of("john", "manager:/spaces/b"), Set.of("member:/spaces/a", "member:/spaces/b"));
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectNamingTwoSpacesIsAllowedWhenTheUserIsMemberOfBoth() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenSpace("/spaces/a", true);
+    givenSpace("/spaces/b", true);
+    ProjectDto given = newProjectDto(Set.of("john", "manager:/spaces/a"), Set.of("member:/spaces/a", "member:/spaces/b"));
+    ProjectDto created = newProjectDto(given.getManager(), given.getParticipator());
+    created.setId(7);
+    when(projectService.createProject(any(ProjectDto.class))).thenReturn(created);
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    verify(projectService).createProject(any(ProjectDto.class));
+  }
+
+  @Test
+  public void testCreateProjectWithANullEntryIsNotAffectedByTheSpaceGroupsCheck() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    Set<String> managers = new HashSet<>(Arrays.asList("john", null));
+    ProjectDto given = newProjectDto(managers, Set.of());
+    ProjectDto created = newProjectDto(managers, Set.of());
+    created.setId(8);
+    when(projectService.createProject(any(ProjectDto.class))).thenReturn(created);
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    verify(projectService).createProject(any(ProjectDto.class));
+  }
+
+  @Test
+  public void testCreateProjectWithGroupsOfASpaceIsAllowedToAMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenSpace("/spaces/s", true);
+    ProjectDto given = newProjectDto(Set.of("john", "manager:/spaces/s"), Set.of("member:/spaces/s"));
+    ProjectDto created = newProjectDto(Set.of("john", "manager:/spaces/s"), Set.of("member:/spaces/s"));
+    created.setId(5);
+    when(projectService.createProject(any(ProjectDto.class))).thenReturn(created);
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    ArgumentCaptor<ProjectDto> stored = ArgumentCaptor.forClass(ProjectDto.class);
+    verify(projectService).createProject(stored.capture());
+    assertEquals(Set.of("john", "manager:/spaces/s"), stored.getValue().getManager());
+    assertEquals(Set.of("member:/spaces/s"), stored.getValue().getParticipator());
+    verify(statusService).createInitialStatuses(created);
+  }
+
+  @Test
+  public void testCreateProjectWithGroupsOutsideTheSpacesIsUnchanged() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    ProjectDto given = newProjectDto(Set.of("john", "manager:/platform/administrators"), Set.of("member:/platform/users", "mary"));
+    ProjectDto created = newProjectDto(given.getManager(), given.getParticipator());
+    created.setId(6);
+    when(projectService.createProject(any(ProjectDto.class))).thenReturn(created);
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    ArgumentCaptor<ProjectDto> stored = ArgumentCaptor.forClass(ProjectDto.class);
+    verify(projectService).createProject(stored.capture());
+    assertEquals(Set.of("john", "manager:/platform/administrators"), stored.getValue().getManager());
+    assertEquals(Set.of("member:/platform/users", "mary"), stored.getValue().getParticipator());
+    verifyNoInteractions(spaceService);
+  }
+
+  /**
+   * Builds the service for a user. The project service stores whatever it is
+   * given, so that a creation the service wrongly lets through answers 200
+   * and is caught by the status asserted, not by a failure of the mock.
+   */
+  private ProjectRestService newProjectRestServiceFor(String username) {
+    ConversationState.setCurrent(new ConversationState(new Identity(username)));
+    lenient().when(projectService.createProject(any(ProjectDto.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    return new ProjectRestService(taskService,
+                                  commentService,
+                                  projectService,
+                                  statusService,
+                                  userService,
+                                  spaceService,
+                                  labelService,
+                                  identityManager,
+                                  favoriteService);
+  }
+
+  /**
+   * Adds a space to the mocked space service. Spaces are equal when their ids
+   * are, so each one gets its own id; the stubs are lenient since the check
+   * stops at the first group it refuses.
+   */
+  private void givenSpace(String groupId, boolean currentUserIsMember) {
+    Space space = new Space();
+    space.setId(groupId.hashCode());
+    space.setGroupId(groupId);
+    lenient().when(spaceService.getSpaceByGroupId(groupId)).thenReturn(space);
+    lenient().when(spaceService.isMember(space, "john")).thenReturn(currentUserIsMember);
+  }
+
+  private ProjectDto newProjectDto(Set<String> managers, Set<String> participators) {
+    ProjectDto projectDto = new ProjectDto();
+    projectDto.setName("project");
+    projectDto.setDescription("description");
+    projectDto.setManager(managers);
+    projectDto.setParticipator(participators);
+    return projectDto;
+  }
+
+  private void assertNoProjectCreated() throws Exception {
+    verify(projectService, never()).createProject(any(ProjectDto.class));
+    verify(projectService, never()).createProject(any(ProjectDto.class), anyLong());
+    verify(statusService, never()).createInitialStatuses(any(ProjectDto.class));
   }
 
   @Test
