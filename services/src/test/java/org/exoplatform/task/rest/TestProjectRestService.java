@@ -89,6 +89,13 @@ import org.mockito.ArgumentCaptor;
 public class TestProjectRestService {
   private static final long PROJECT_ID = 11L;
 
+  /** The group /spaces/s written with an accent, with a combining mark, with wide letters and with a sharp s. */
+  private static final List<String> GROUPS_OF_SPACE_S_WRITTEN_IN_OTHER_FORMS = List.of("/spac\u00e9s/s",
+                                                                                       "/spaces\u0301/s",
+                                                                                       "/\uff53\uff50\uff41\uff43\uff45\uff53/s",
+                                                                                       "/\u00dfpaces/s",
+                                                                                       "/\u1e9epaces/s");
+
   @Mock
   TaskService    taskService;
 
@@ -821,6 +828,60 @@ public class TestProjectRestService {
   }
 
   @Test
+  public void testCreateProjectWithGroupWrittenInAnotherFormIsRefusedEvenToAMemberOfTheSpace() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    // the lookup resolves the group, written in another form, to the space
+    givenSpaceFoundBy("/Spaces/s", "/spaces/s", true);
+    ProjectDto given = newProjectDto(Set.of("john"), Set.of("member:/Spaces/s"));
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectWithGroupOfNoSpaceWrittenInAnotherFormIsRefused() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    // no space is found for this group
+    ProjectDto given = newProjectDto(Set.of("john"), Set.of("member:/Spaces/unknown"));
+
+    Response response = projectRestService.createProject(given);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectWithGroupOfASpaceWrittenInAnotherFormIsRefusedEvenToAMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    // the lookup resolves each of these groups to the space
+    givenSpaceFoundBy("/spaces/S", "/spaces/s", true);
+    givenSpaceFoundBy("/spaces/s ", "/spaces/s", true);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(),
+                 projectRestService.createProject(newProjectDto(Set.of("john"), Set.of("member:/spaces/S"))).getStatus());
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(),
+                 projectRestService.createProject(newProjectDto(Set.of("john", "manager:/spaces/s "), Set.of())).getStatus());
+    assertNoProjectCreated();
+  }
+
+  @Test
+  public void testCreateProjectWithGroupWrittenWithAccentsMarksOrWideLettersIsRefusedEvenToAMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    // the lookup resolves each of these groups to the space
+    for (String writtenGroup : GROUPS_OF_SPACE_S_WRITTEN_IN_OTHER_FORMS) {
+      givenSpaceFoundBy(writtenGroup, "/spaces/s", true);
+      Set<String> participators = Set.of("member:" + writtenGroup);
+
+      Response response = projectRestService.createProject(newProjectDto(Set.of("john"), participators));
+
+      assertEquals(writtenGroup, Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    }
+    assertNoProjectCreated();
+  }
+
+  @Test
   public void testCreateProjectNamingTwoSpacesIsRefusedWhenTheUserIsMemberOfTheFirstOnly() throws Exception {
     ProjectRestService projectRestService = newProjectRestServiceFor("john");
     givenSpace("/spaces/a", true);
@@ -954,6 +1015,66 @@ public class TestProjectRestService {
   }
 
   @Test
+  public void testUpdateProjectAddingGroupWrittenInAnotherFormIsRefusedEvenToAMemberOfTheSpace() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary", "member:/spaces/s"));
+    // the lookup resolves the group, written in another form, to the space
+    givenSpaceFoundBy("/Spaces/s", "/spaces/s", true);
+    ProjectDto update = newProjectDto(Set.of("john"), Set.of("mary", "member:/spaces/s", "member:/Spaces/s"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    verify(projectService, never()).updateProjectNoReturn(any(ProjectDto.class));
+  }
+
+  @Test
+  public void testUpdateProjectAddingGroupOfNoSpaceWrittenInAnotherFormIsRefused() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary"));
+    // no space is found for this group
+    ProjectDto update = newProjectDto(Set.of("john"), Set.of("mary", "member:/Spaces/unknown"));
+
+    Response response = projectRestService.updateProject(PROJECT_ID, update);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    verify(projectService, never()).updateProjectNoReturn(any(ProjectDto.class));
+  }
+
+  @Test
+  public void testUpdateProjectAddingGroupOfASpaceWrittenInAnotherFormIsRefusedEvenToAMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary"));
+    // the lookup resolves each of these groups to the space
+    givenSpaceFoundBy("/spaces/S", "/spaces/s", true);
+    givenSpaceFoundBy("/spaces/s ", "/spaces/s", true);
+
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(),
+                 projectRestService.updateProject(PROJECT_ID, newProjectDto(Set.of("john"), Set.of("mary", "member:/spaces/S")))
+                                   .getStatus());
+    assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(),
+                 projectRestService.updateProject(PROJECT_ID, newProjectDto(Set.of("john", "manager:/spaces/s "), Set.of("mary")))
+                                   .getStatus());
+    verify(projectService, never()).updateProjectNoReturn(any(ProjectDto.class));
+  }
+
+  @Test
+  public void testUpdateProjectAddingGroupWrittenWithAccentsMarksOrWideLettersIsRefusedEvenToAMember() throws Exception {
+    ProjectRestService projectRestService = newProjectRestServiceFor("john");
+    givenStoredProject(Set.of("john"), Set.of("mary"));
+    // the lookup resolves each of these groups to the space
+    for (String writtenGroup : GROUPS_OF_SPACE_S_WRITTEN_IN_OTHER_FORMS) {
+      givenSpaceFoundBy(writtenGroup, "/spaces/s", true);
+      Set<String> participators = Set.of("mary", "member:" + writtenGroup);
+
+      Response response = projectRestService.updateProject(PROJECT_ID, newProjectDto(Set.of("john"), participators));
+
+      assertEquals(writtenGroup, Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+    }
+    verify(projectService, never()).updateProjectNoReturn(any(ProjectDto.class));
+  }
+
+  @Test
   public void testUpdateProjectMovingAnEntryOfASpaceFromParticipantsToManagersIsRefusedToANonMember() throws Exception {
     ProjectRestService projectRestService = newProjectRestServiceFor("john");
     givenStoredProject(Set.of("john"), Set.of("mary", "member:/spaces/s"));
@@ -1065,10 +1186,19 @@ public class TestProjectRestService {
    * stops at the first group it refuses.
    */
   private void givenSpace(String groupId, boolean currentUserIsMember) {
+    givenSpaceFoundBy(groupId, groupId, currentUserIsMember);
+  }
+
+  /**
+   * Adds a space whose group is {@code groupId}, which the space service also
+   * finds when asked for {@code lookedUpGroupId}, a group written in another
+   * form.
+   */
+  private void givenSpaceFoundBy(String lookedUpGroupId, String groupId, boolean currentUserIsMember) {
     Space space = new Space();
     space.setId(groupId.hashCode());
     space.setGroupId(groupId);
-    lenient().when(spaceService.getSpaceByGroupId(groupId)).thenReturn(space);
+    lenient().when(spaceService.getSpaceByGroupId(lookedUpGroupId)).thenReturn(space);
     lenient().when(spaceService.isMember(space, "john")).thenReturn(currentUserIsMember);
   }
 
