@@ -33,11 +33,13 @@ import org.exoplatform.task.model.User;
 import org.exoplatform.task.rest.model.PaginatedTaskList;
 import org.exoplatform.task.rest.model.ViewState;
 import org.exoplatform.task.util.CommentUtil;
+import org.exoplatform.task.util.UserUtil;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.MockitoJUnitRunner;
 
 import org.exoplatform.commons.exception.ObjectNotFoundException;
@@ -1432,6 +1434,98 @@ public class TestTaskRestService {
     assertEquals("root", created.getValue().getUsername());
     verify(labelService).addTaskToLabel(task, 11L);
     verify(labelService, never()).getLabel(anyLong());
+  }
+
+  @Test
+  public void testRemoveTaskFromLabelDetachesALabelOfTheTaskProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto task = taskInProject(7L, projectManagedBy(1L, "root"));
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(labelService.getLabel(5L)).thenReturn(labelOf(5L, "a", projectOfId(1L)));
+
+    Response response = taskRestService.removeTaskFromLabel(5L, 7L);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    verify(labelService).removeTaskFromLabel(task, 5L);
+  }
+
+  /**
+   * The user edits a task of project 1 and names a label stored in project 2:
+   * the stored label's project decides, and the answer is the one of a label
+   * that does not exist, as when adding a label.
+   */
+  @Test
+  public void testRemoveTaskFromLabelRefusesALabelOfAnotherProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto task = taskInProject(7L, projectManagedBy(1L, "root"));
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(labelService.getLabel(6L)).thenReturn(labelOf(6L, "b", projectOfId(2L)));
+
+    Response response = taskRestService.removeTaskFromLabel(6L, 7L);
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), response.getStatus());
+    assertNull(response.getEntity());
+    verify(labelService, never()).removeTaskFromLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
+  @Test
+  public void testRemoveTaskFromLabelRefusesALabelThatDoesNotExistOrOfNoProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto task = taskInProject(7L, projectManagedBy(1L, "root"));
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(labelService.getLabel(8L)).thenReturn(labelOf(8L, "personal", null));
+
+    Response unknown = taskRestService.removeTaskFromLabel(99L, 7L);
+    Response noProject = taskRestService.removeTaskFromLabel(8L, 7L);
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), unknown.getStatus());
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), noProject.getStatus());
+    verify(labelService, never()).removeTaskFromLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
+  /**
+   * A task in no project has no project labels: any label is answered as one
+   * that does not exist, as when adding a label to such a task.
+   */
+  @Test
+  public void testRemoveTaskFromLabelRefusesAnyLabelOfATaskInNoProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto task = new TaskDto();
+    task.setId(7L);
+    task.setAssignee("root");
+    when(taskService.getTask(7L)).thenReturn(task);
+    lenient().when(labelService.getLabel(5L)).thenReturn(labelOf(5L, "a", projectOfId(1L)));
+
+    Response response = taskRestService.removeTaskFromLabel(5L, 7L);
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), response.getStatus());
+    verify(labelService, never()).removeTaskFromLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
+  /**
+   * A user who may not edit the task gets 403 before any label is read, so the
+   * answer is the same for a label that exists and for one that does not.
+   */
+  @Test
+  public void testRemoveTaskFromLabelChecksTheEditRightBeforeReadingTheLabel() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("mary")));
+    TaskDto task = taskInProject(7L, projectManagedBy(1L, "root"));
+    when(taskService.getTask(7L)).thenReturn(task);
+
+    Response response;
+    try (MockedStatic<UserUtil> userUtil = mockStatic(UserUtil.class)) {
+      userUtil.when(() -> UserUtil.isPlatformAdmin(any())).thenReturn(false);
+      response = taskRestService.removeTaskFromLabel(5L, 7L);
+    }
+
+    assertEquals(Response.Status.FORBIDDEN.getStatusCode(), response.getStatus());
+    verify(labelService, never()).getLabel(anyLong());
+    verify(labelService, never()).removeTaskFromLabel(nullable(TaskDto.class), nullable(Long.class));
   }
 
   private TaskRestService newTaskRestService() {

@@ -808,12 +808,18 @@ public class TaskRestService implements ResourceContainer {
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
-    LabelDto label = labelService.getLabel(labelId);
-    if (label == null) {
-      return Response.status(Response.Status.NOT_FOUND).build();
-    }
     if (!TaskUtil.hasEditPermission(taskService,task)) {
       return Response.status(Response.Status.FORBIDDEN).build();
+    }
+    // Only a label of the task's own project, as when adding one: a label that
+    // does not exist and a label of another project are answered alike
+    ProjectDto project = task.getStatus() == null ? null : task.getStatus().getProject();
+    LabelDto label = labelService.getLabel(labelId);
+    if (project == null
+        || label == null
+        || label.getProject() == null
+        || label.getProject().getId() != project.getId()) {
+      return Response.status(Response.Status.NOT_FOUND).build();
     }
     labelService.removeTaskFromLabel(task, labelId);
     return Response.ok().build();
