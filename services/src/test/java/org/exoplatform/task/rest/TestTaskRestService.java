@@ -618,6 +618,37 @@ public class TestTaskRestService {
     verify(taskService, never()).removeTask(anyLong());
   }
 
+  /**
+   * The creator of a task reads its comments, though the task is not assigned
+   * to the creator and the creator is neither a coworker, a mentioned user nor
+   * a member of its project: the read of a task for its comments takes the
+   * creator in through the edit right, and a user who is none of these gets
+   * the not-found answer of a task the user cannot see.
+   * Mutant: the creator clause removed from the edit right of a task read for
+   * an identity (TaskUtil.hasEditPermission with three arguments).
+   */
+  @Test
+  public void theCreatorOfATaskReadsItsCommentsWithoutBeingAnythingElseOfIt() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    TaskDto task = new TaskDto();
+    task.setId(1);
+    task.setCreatedBy("mary");
+    task.setAssignee("john");
+    when(taskService.getTask(1)).thenReturn(task);
+
+    ConversationState.setCurrent(new ConversationState(new Identity("mary")));
+    Response creatorResponse = taskRestService.getTaskComments(1, 0, 1);
+    verify(commentService).getCommentsWithSubs(1, 0, 1);
+
+    ConversationState.setCurrent(new ConversationState(new Identity("paul")));
+    Response strangerResponse = taskRestService.getTaskComments(1, 0, 1);
+
+    assertEquals(Response.Status.OK.getStatusCode(), creatorResponse.getStatus());
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), strangerResponse.getStatus());
+    assertNull(strangerResponse.getEntity());
+    verify(commentService, times(1)).getCommentsWithSubs(anyLong(), anyInt(), anyInt());
+  }
+
   private TaskRestService newTaskRestService() {
     return new TaskRestService(taskService,
                                commentService,

@@ -1000,7 +1000,7 @@ public class TaskRestService implements ResourceContainer {
     try {
     Identity currentUserIdentity = ConversationState.getCurrent().getIdentity();
     String currentUser = currentUserIdentity.getUserId();
-    TaskDto task = getViewableTask(id);//Includes the task creator, who can get comments
+    TaskDto task = getViewableTask(id); // Includes the task creator, who can get comments
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
