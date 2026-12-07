@@ -1113,8 +1113,7 @@ public class TaskMcpTool implements McpToolPlugin {
     if (task == null) {
       throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
     } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId,
-                                                                         getCurrentUserName()));
+      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
     }
     checkScopeSpaceMembers(() -> MentionUtils.getMentionedUsernames(text));
     CommentDto taskComment = commentService.addComment(task, getCurrentUserName(), text);
@@ -1176,7 +1175,7 @@ public class TaskMcpTool implements McpToolPlugin {
     if (task == null) {
       throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
     } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId, getCurrentUserName()));
+      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
     } else if (userAclIdentity == null) {
       throw new ObjectNotFoundException("User with login '%s' wasn't found");
     } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), username)) {
@@ -1214,7 +1213,7 @@ public class TaskMcpTool implements McpToolPlugin {
     if (task == null) {
       throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
     } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId, getCurrentUserName()));
+      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
     } else if (userAclIdentity == null) {
       throw new ObjectNotFoundException("User with login '%s' wasn't found");
     } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), username)) {
@@ -1281,10 +1280,10 @@ public class TaskMcpTool implements McpToolPlugin {
   /**
    * Adds one of the labels of the task's project to the task.
    *
-   * @param taskId the task, which the current user can access
+   * @param taskId the task, which the current user may edit
    * @param labelId a label of the task's project; for a task in no project,
    *          any existing label
-   * @throws IllegalAccessException when the current user can't access the
+   * @throws IllegalAccessException when the current user may not edit the
    *           task
    * @throws ObjectNotFoundException when the task doesn't exist, or the label
    *           doesn't exist or belongs to another project than the task's
@@ -1295,7 +1294,7 @@ public class TaskMcpTool implements McpToolPlugin {
     if (task == null) {
       throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
     } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId, getCurrentUserName()));
+      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
     }
     checkTaskLabel(task, labelId);
     labelService.addTaskToLabel(task, labelId);
@@ -1304,10 +1303,10 @@ public class TaskMcpTool implements McpToolPlugin {
   /**
    * Removes one of the labels of the task's project from the task.
    *
-   * @param taskId the task, which the current user can access
+   * @param taskId the task, which the current user may edit
    * @param labelId a label of the task's project; for a task in no project,
    *          any existing label
-   * @throws IllegalAccessException when the current user can't access the
+   * @throws IllegalAccessException when the current user may not edit the
    *           task
    * @throws ObjectNotFoundException when the task doesn't exist, or the label
    *           doesn't exist or belongs to another project than the task's
@@ -1318,7 +1317,7 @@ public class TaskMcpTool implements McpToolPlugin {
     if (task == null) {
       throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
     } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId, getCurrentUserName()));
+      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
     }
     checkTaskLabel(task, labelId);
     labelService.removeTaskFromLabel(task, labelId);
@@ -1355,7 +1354,7 @@ public class TaskMcpTool implements McpToolPlugin {
     if (task == null) {
       throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
     } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId, getCurrentUserName()));
+      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
     }
     StatusDto status = statusService.getStatus(statusId);
     if (status == null || status.getProject().getId() != getProjectId(task)) {

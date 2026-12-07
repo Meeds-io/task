@@ -2248,13 +2248,13 @@ public class TaskMcpToolTest {
    * edit right, not by the right to see it. On a task of a space project
    * whose managers are the space's and whose only participator is another
    * user, a plain member of the space may see the task and may not edit it:
-   * the comment is refused, with the answer a user who can't reach the task
-   * gets. The task's creator, outside the space, may comment, so may a
-   * manager of the project and a coworker. The tool's ACL answers by the
-   * real {@link TaskAclPlugin}, over the real task and project rules, so the
-   * test holds the rule and not the call. Mutants: the view right checked
-   * instead of the edit right, the check inverted, the check always
-   * refusing.
+   * the comment is refused, saying the task is not editable for that user.
+   * The task's creator, outside the space, may comment, so may a manager of
+   * the project and a coworker. The tool's ACL answers by the real
+   * {@link TaskAclPlugin}, over the real task and project rules, so the test
+   * holds the rule and not the call. Mutants: the view right checked instead
+   * of the edit right, the check inverted, the check always refusing, the
+   * refusal saying the task is not accessible.
    *
    * @throws Exception never
    */
@@ -2284,7 +2284,7 @@ public class TaskMcpToolTest {
     viewer[0] = aViewerWhoMayNotEdit();
     assertMayViewButNotEdit(viewer[0]);
     IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.addTaskComment(TASK_ID, COMMENT));
-    assertEquals("Task with identifier '12' is not accessible for user 'root'", refused.getMessage());
+    assertEquals("Task with identifier '12' is not editable for user 'root'", refused.getMessage());
     verify(commentService, never()).addComment(any(), any(), any());
 
     task.setCreatedBy(USER);
@@ -2307,11 +2307,12 @@ public class TaskMcpToolTest {
    * A task is assigned by the rule the task's update endpoint judges its
    * changes by, the task's edit right, not by the right to see it. A user who
    * may see a task of a space project and not edit it is refused the
-   * assignment, to another user and to the current user, with the answer a
-   * user who can't reach the task gets; a manager of the project assigns it.
+   * assignment, to another user and to the current user, saying the task is
+   * not editable for the current user; a manager of the project assigns it.
    * The tool's ACL answers by the real {@link TaskAclPlugin}. Mutants: the
    * view right checked instead of the edit right, the check always
-   * refusing, the refusal naming the assignee instead of the current user.
+   * refusing, the refusal naming the assignee instead of the current user,
+   * the refusal saying the task is not accessible.
    *
    * @throws Exception never
    */
@@ -2327,8 +2328,9 @@ public class TaskMcpToolTest {
     viewer[0] = aViewerWhoMayNotEdit();
     assertMayViewButNotEdit(viewer[0]);
     IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.assignTask(TASK_ID, OTHER_USER));
-    assertEquals("Task with identifier '12' is not accessible for user 'root'", refused.getMessage());
-    assertThrows(IllegalAccessException.class, () -> tool.assignTaskToMe(TASK_ID));
+    assertEquals("Task with identifier '12' is not editable for user 'root'", refused.getMessage());
+    IllegalAccessException refusedToMe = assertThrows(IllegalAccessException.class, () -> tool.assignTaskToMe(TASK_ID));
+    assertEquals("Task with identifier '12' is not editable for user 'root'", refusedToMe.getMessage());
     verify(task, never()).setAssignee(any());
     verify(taskService, never()).updateTask(any());
 
@@ -2359,7 +2361,7 @@ public class TaskMcpToolTest {
     viewer[0] = aViewerWhoMayNotEdit();
     assertMayViewButNotEdit(viewer[0]);
     IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.addTaskCoworker(TASK_ID, OTHER_USER));
-    assertEquals("Task with identifier '12' is not accessible for user 'root'", refused.getMessage());
+    assertEquals("Task with identifier '12' is not editable for user 'root'", refused.getMessage());
     verify(task, never()).setCoworker(any());
     verify(taskService, never()).updateTask(any());
 
@@ -2387,7 +2389,8 @@ public class TaskMcpToolTest {
 
     viewer[0] = aViewerWhoMayNotEdit();
     assertMayViewButNotEdit(viewer[0]);
-    assertThrows(IllegalAccessException.class, () -> tool.updateTaskStatus(TASK_ID, 8L));
+    IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.updateTaskStatus(TASK_ID, 8L));
+    assertEquals("Task with identifier '12' is not editable for user 'root'", refused.getMessage());
     verify(task, never()).setStatus(any());
     verify(taskService, never()).updateTask(any());
 
@@ -2415,7 +2418,8 @@ public class TaskMcpToolTest {
 
     viewer[0] = aViewerWhoMayNotEdit();
     assertMayViewButNotEdit(viewer[0]);
-    assertThrows(IllegalAccessException.class, () -> tool.addProjectLabelToTask(TASK_ID, 99L));
+    IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.addProjectLabelToTask(TASK_ID, 99L));
+    assertEquals("Task with identifier '12' is not editable for user 'root'", refused.getMessage());
     verify(labelService, never()).addTaskToLabel(any(), anyLong());
 
     viewer[0] = aManagerOfTheProject();
@@ -2439,7 +2443,8 @@ public class TaskMcpToolTest {
 
     viewer[0] = aViewerWhoMayNotEdit();
     assertMayViewButNotEdit(viewer[0]);
-    assertThrows(IllegalAccessException.class, () -> tool.removeProjectLabelFromTask(TASK_ID, 99L));
+    IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.removeProjectLabelFromTask(TASK_ID, 99L));
+    assertEquals("Task with identifier '12' is not editable for user 'root'", refused.getMessage());
     verify(labelService, never()).removeTaskFromLabel(any(), anyLong());
 
     viewer[0] = aManagerOfTheProject();
