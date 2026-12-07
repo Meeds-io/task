@@ -516,6 +516,7 @@ public class TestTaskRestService {
 
     TaskDto task = new TaskDto();
     task.setId(1);
+    task.setAssignee("root");
     task.setStatus(status);
 
     LabelDto label1 = new LabelDto();
@@ -557,6 +558,93 @@ public class TestTaskRestService {
     List<LabelDto> labelList = (List<LabelDto>) response.getEntity();
     assertNotNull(labelList);
     assertEquals(3, labelList.size());
+  }
+
+  /**
+   * Every endpoint that takes a task id answers a task the user can't see as
+   * it answers a task that does not exist: the same status and no body, so
+   * that a caller probing task ids learns nothing from the answer.
+   * Mutant: the read of the task with no view check (a hidden task then gets
+   * a refusal that differs from the missing one's).
+   */
+  @Test
+  public void everyEndpointRefusesAHiddenTaskAsItRefusesAMissingOne() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto marysTask = new TaskDto();
+    marysTask.setId(1);
+    marysTask.setAssignee("mary");
+    marysTask.setCreatedBy("mary");
+
+    doThrow(new org.exoplatform.task.exception.EntityNotFoundException(1, TaskDto.class)).when(taskService).getTask(1);
+    Map<String, Response> missing = callsOfTheTaskEndpoints(taskRestService);
+    doReturn(marysTask).when(taskService).getTask(1);
+    Map<String, Response> hidden = callsOfTheTaskEndpoints(taskRestService);
+
+    assertEquals(missing.keySet(), hidden.keySet());
+    missing.forEach((name, response) -> {
+      assertEquals(name, Response.Status.NOT_FOUND.getStatusCode(), response.getStatus());
+      assertNull(name, response.getEntity());
+      assertEquals(name, response.getStatus(), hidden.get(name).getStatus());
+      assertNull(name, hidden.get(name).getEntity());
+    });
+    verify(taskService, never()).removeTask(anyLong());
+    verify(taskService, never()).updateTask(any());
+    verify(taskService, never()).cloneTask(anyLong());
+    verify(commentService, never()).addComment(any(TaskDto.class), anyString(), anyString());
+    verify(labelService, never()).addTaskToLabel(any(), anyLong());
+    verify(labelService, never()).removeTaskFromLabel(any(), anyLong());
+  }
+
+  /**
+   * A user who sees a task without being able to edit it keeps the refusal
+   * that tells so: the not-found answer is the one of a task the user can't
+   * see, never of a task the user sees.
+   */
+  @Test
+  public void aTaskTheUserSeesButCannotEditIsStillRefusedAsForbidden() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto mentionedTask = new TaskDto();
+    mentionedTask.setId(1);
+    mentionedTask.setAssignee("mary");
+    mentionedTask.setCreatedBy("mary");
+    when(taskService.getTask(1)).thenReturn(mentionedTask);
+    when(taskService.getMentionedUsers(1)).thenReturn(Set.of("root"));
+
+    assertEquals(Response.Status.FORBIDDEN.getStatusCode(), taskRestService.deleteTaskById(1).getStatus());
+    assertEquals(Response.Status.FORBIDDEN.getStatusCode(), taskRestService.cloneTask(1).getStatus());
+    assertEquals(Response.Status.FORBIDDEN.getStatusCode(), taskRestService.updateCompleted(1, true).getStatus());
+    verify(taskService, never()).removeTask(anyLong());
+  }
+
+  private TaskRestService newTaskRestService() {
+    return new TaskRestService(taskService,
+                               commentService,
+                               projectService,
+                               statusService,
+                               userService,
+                               spaceService,
+                               labelService,
+                               favoriteService,
+                               identityManager);
+  }
+
+  /** Calls every endpoint that takes the task id 1, and returns each response. */
+  private Map<String, Response> callsOfTheTaskEndpoints(TaskRestService taskRestService) {
+    Map<String, Response> responses = new LinkedHashMap<>();
+    responses.put("GET {id}", taskRestService.getTaskById(1));
+    responses.put("POST clone/{taskId}", taskRestService.cloneTask(1));
+    responses.put("DELETE {id}", taskRestService.deleteTaskById(1));
+    responses.put("GET labels/{id}", taskRestService.getLabelsByTaskId(1));
+    responses.put("POST labels/{id}", taskRestService.addTaskToLabel(new LabelDto(), 1));
+    responses.put("DELETE labels/{id}/{labelId}", taskRestService.removeTaskFromLabel(5, 1));
+    responses.put("GET logs/{id}", taskRestService.getTaskLogs(1, 0, -1));
+    responses.put("GET comments/{id}", taskRestService.getTaskComments(1, 0, -1));
+    responses.put("POST comments/{id}", taskRestService.addTaskComment("comment", 1));
+    responses.put("POST comments/{commentId}/{id}", taskRestService.addTaskSubComment("comment", 7, 1));
+    responses.put("PUT updateCompleted/{idTask}", taskRestService.updateCompleted(1, true));
+    return responses;
   }
 
   @Test
@@ -1507,8 +1595,10 @@ public class TestTaskRestService {
   }
 
   /**
-   * A user who may not edit the task gets 403 before any label is read, so the
-   * answer is the same for a label that exists and for one that does not.
+   * A user who sees the task without being able to edit it gets 403 before any
+   * label is read, so the answer is the same for a label that exists and for
+   * one that does not. The user sees the task as a mentioned user: a user who
+   * can't see it gets the not-found answer of a missing task.
    */
   @Test
   public void testRemoveTaskFromLabelChecksTheEditRightBeforeReadingTheLabel() throws Exception {
@@ -1516,6 +1606,7 @@ public class TestTaskRestService {
     ConversationState.setCurrent(new ConversationState(new Identity("mary")));
     TaskDto task = taskInProject(7L, projectManagedBy(1L, "root"));
     when(taskService.getTask(7L)).thenReturn(task);
+    when(taskService.getMentionedUsers(7L)).thenReturn(Set.of("mary"));
 
     Response response;
     try (MockedStatic<UserUtil> userUtil = mockStatic(UserUtil.class)) {

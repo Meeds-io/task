@@ -69,6 +69,7 @@ import org.exoplatform.task.dto.ProjectDto;
 import org.exoplatform.task.dto.StatusDto;
 import org.exoplatform.task.dto.TaskDto;
 import org.exoplatform.task.dto.TasksList;
+import org.exoplatform.task.exception.EntityNotFoundException;
 import org.exoplatform.task.model.GroupKey;
 import org.exoplatform.task.model.User;
 import org.exoplatform.task.rest.model.CommentEntity;
@@ -190,7 +191,7 @@ public class TaskRestService implements ResourceContainer {
           @ApiResponse(responseCode = "404", description = "Resource not found") })
   public Response getTaskById(@Parameter(description = "Task id", required = true) @PathParam("id") long id) {
     try {
-    TaskDto task = taskService.getTask(id);
+    TaskDto task = getViewableTask(id);
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
@@ -594,9 +595,9 @@ public class TaskRestService implements ResourceContainer {
           @ApiResponse(responseCode = "404", description = "Resource not found")})
   public Response cloneTask(@Parameter(description = "Task id", required = true) @PathParam("taskId") long taskId) {
     try {
-    TaskDto task = taskService.getTask(taskId);
+    TaskDto task = getViewableTask(taskId);
     if (task == null) {
-      return Response.status(Response.Status.BAD_REQUEST).build();
+      return Response.status(Response.Status.NOT_FOUND).build();
     }
     if (!TaskUtil.hasEditPermission(taskService,task)) {
       return Response.status(Response.Status.FORBIDDEN).build();
@@ -655,7 +656,7 @@ public class TaskRestService implements ResourceContainer {
           @ApiResponse(responseCode = "404", description = "Resource not found") })
   public Response deleteTaskById(@Parameter(description = "Task id", required = true) @PathParam("id") long id) {
     try {
-    TaskDto task = taskService.getTask(id);
+    TaskDto task = getViewableTask(id);
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
@@ -719,7 +720,7 @@ public class TaskRestService implements ResourceContainer {
   public Response getLabelsByTaskId(@Parameter(description = "Task id", required = true) @PathParam("id") long id) {
     try {
     Identity currentUser = ConversationState.getCurrent().getIdentity();
-      TaskDto task = taskService.getTask(id);
+      TaskDto task = getViewableTask(id);
       if (task == null) {
         return Response.status(Response.Status.NOT_FOUND).build();
       }
@@ -749,7 +750,7 @@ public class TaskRestService implements ResourceContainer {
     if (addedLabel == null) {
       return Response.status(Response.Status.BAD_REQUEST).build();
     }
-    TaskDto task = taskService.getTask(id);
+    TaskDto task = getViewableTask(id);
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
@@ -804,7 +805,7 @@ public class TaskRestService implements ResourceContainer {
   public Response removeTaskFromLabel(@Parameter(description = "label id", required = true) @PathParam("labelId") long labelId,
                                       @Parameter(description = "Task id", required = true) @PathParam("id") long id) {
     try {
-    TaskDto task = taskService.getTask(id);
+    TaskDto task = getViewableTask(id);
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
@@ -962,7 +963,7 @@ public class TaskRestService implements ResourceContainer {
                               @Parameter(description = "Offset") @Schema(defaultValue = "0") @QueryParam("offset") int offset,
                               @Parameter(description = "Limit") @Schema(defaultValue = "-1") @QueryParam("limit") int limit) {
     try {
-    TaskDto task = taskService.getTask(id);
+    TaskDto task = getViewableTask(id);
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
@@ -999,12 +1000,9 @@ public class TaskRestService implements ResourceContainer {
     try {
     Identity currentUserIdentity = ConversationState.getCurrent().getIdentity();
     String currentUser = currentUserIdentity.getUserId();
-    TaskDto task = taskService.getTask(id);
+    TaskDto task = getViewableTask(id);//Includes the task creator, who can get comments
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
-    }
-    if (!TaskUtil.hasViewPermission(taskService,task) && (task.getCreatedBy() == null || !task.getCreatedBy().equals(currentUser))) {//The task creator can get comments
-      return Response.status(Response.Status.UNAUTHORIZED).build();
     }
     if (limit == 0) {
       limit = -1;
@@ -1045,7 +1043,7 @@ public class TaskRestService implements ResourceContainer {
     try {
     Identity currentUserIdentity = ConversationState.getCurrent().getIdentity();
     String currentUser = currentUserIdentity.getUserId();
-    TaskDto task = taskService.getTask(id);
+    TaskDto task = getViewableTask(id);
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
@@ -1084,7 +1082,7 @@ public class TaskRestService implements ResourceContainer {
     try {
     Identity currentUserIdentity = ConversationState.getCurrent().getIdentity();
     String currentUser = currentUserIdentity.getUserId();
-    TaskDto task = taskService.getTask(id);
+    TaskDto task = getViewableTask(id);
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
@@ -1176,7 +1174,10 @@ public class TaskRestService implements ResourceContainer {
   public Response updateCompleted(@Parameter(description = "Task id", required = true) @PathParam("idTask") long idTask,
                                   @Parameter(description = "isCompleted") @Schema(defaultValue = "false") @QueryParam("isCompleted") boolean isCompleted) {
     try {
-    TaskDto task = taskService.getTask(idTask);
+    TaskDto task = getViewableTask(idTask);
+    if (task == null) {
+      return Response.status(Response.Status.NOT_FOUND).build();
+    }
     if (!TaskUtil.hasEditPermission(taskService,task)) {
       return Response.status(Response.Status.FORBIDDEN).build();
     }
@@ -1190,6 +1191,28 @@ public class TaskRestService implements ResourceContainer {
         }
   }
 
+
+  /**
+   * Reads a task for the current user. A task that does not exist and a task
+   * the user cannot see are one and the same case, so that the status of a
+   * refusal never tells whether a task the user cannot see exists. Each
+   * endpoint that takes a task id reads it here, then applies its own right
+   * (edit, delete...) to a task the user sees.
+   *
+   * @param id the task id
+   * @return the task, or null when it does not exist or the current user
+   *         cannot see it
+   */
+  private TaskDto getViewableTask(long id) {
+    TaskDto task;
+    try {
+      task = taskService.getTask(id);
+    } catch (EntityNotFoundException e) {
+      return null;
+    }
+    Identity identity = ConversationState.getCurrent().getIdentity();
+    return task != null && TaskUtil.hasViewPermission(taskService, task, identity) ? task : null;
+  }
 
   private CommentEntity addCommentModel(CommentDto comment, List<CommentEntity> commentModelsList, Identity currentUserIdentity, String lang) {
 

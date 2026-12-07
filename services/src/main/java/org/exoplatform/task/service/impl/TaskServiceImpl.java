@@ -845,7 +845,7 @@ public class TaskServiceImpl implements TaskService {
       List<TaskPayload> events = new ArrayList<>();
       for (Long taskId : taskIds) {
         TaskDto task = taskStorage.getTaskById(taskId);
-        if (task == null) {
+        if (task == null || !TaskUtil.hasViewPermission(this, task, identity)) {
           throw new ObjectNotFoundException("Task " + taskId + " not found");
         }
         Set<String> coworkers = task.getCoworker() == null ? new HashSet<>() : new HashSet<>(task.getCoworker());
@@ -869,7 +869,9 @@ public class TaskServiceImpl implements TaskService {
         throw new IllegalArgumentException("TaskDto must not be NULL");
       }
       TaskDto storedTask = taskStorage.getTaskById(taskId);
-      if (storedTask == null) {
+      // a task that does not exist and a task the identity can't see are
+      // refused alike: only who sees the task learns it is not editable
+      if (storedTask == null || !TaskUtil.hasViewPermission(this, storedTask, identity)) {
         throw new ObjectNotFoundException("Task " + taskId + " not found");
       }
       if (!TaskUtil.hasEditPermission(this, storedTask, identity)) {

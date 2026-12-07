@@ -160,9 +160,11 @@ public class TaskMcpTool implements McpToolPlugin {
   private static final String           MSG_SCOPE_UNREADABLE            =
                                                               "The space this call is limited to can't be read, so it can't name a user";
 
-  private static final String           MSG_TASK_NOT_ACCESSIBLE         =
-                                                                "Task with identifier '%s' is not accessible for user '%s'";
-
+  /**
+   * The one answer for a task that does not exist and for a task the current
+   * user may not see: it names the identifier the caller gave and no user, so
+   * that the answer tells neither from the other.
+   */
   private static final String           MSG_TASK_NOT_FOUND              = "Task with identifier '%s' is not found";
 
   private static final String           MSG_SEARCH_NO_WORD              =
@@ -938,8 +940,8 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param limit the most comments returned, replies aside,
    *          {@value #MAX_LIMIT} at most
    * @return the comments, with their count
-   * @throws ObjectNotFoundException when the task doesn't exist
-   * @throws IllegalAccessException when the user can't view the task
+   * @throws ObjectNotFoundException when the task doesn't exist or the user
+   *           can't view it
    */
   public TaskCommentCollectionModel listTaskCommentsById(Long taskId,
                                                          Integer offset,
@@ -1105,45 +1107,30 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param taskId the task
    * @param text the comment, which may mention users
    * @return the comment
-   * @throws ObjectNotFoundException when the task doesn't exist
-   * @throws IllegalAccessException when the current user may not comment on
-   *           the task, or, in a call limited to a space, the text mentions a
-   *           user who is neither a member nor a super manager of it
+   * @throws ObjectNotFoundException when the task doesn't exist or the current
+   *           user can't access it
+   * @throws IllegalAccessException when the current user can access the task
+   *           but may not comment on it, or, in a call limited to a space, the
+   *           text mentions a user who is neither a member nor a super manager
+   *           of it
    */
   @SneakyThrows
   public TaskCommentModel addTaskComment(long taskId, String text) throws ObjectNotFoundException, IllegalAccessException {
-    TaskDto task = getTask(taskId);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
-    }
+    TaskDto task = getEditableTask(taskId);
     checkScopeSpaceMembers(() -> MentionUtils.getMentionedUsernames(text));
     CommentDto taskComment = commentService.addComment(task, getCurrentUserName(), text);
     return toTaskCommentModel(taskComment, taskId, getUrl(task));
   }
 
   public TaskModel updateTaskTitle(long taskId, String title) throws ObjectNotFoundException, IllegalAccessException {
-    TaskDto task = getTask(taskId);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId,
-                                                                       getCurrentUserName()));
-    }
+    TaskDto task = getEditableTask(taskId);
     task.setTitle(title);
     task = taskService.updateTask(task);
     return toTaskModel(task);
   }
 
   public TaskModel updateTaskDescription(long taskId, String description) throws ObjectNotFoundException, IllegalAccessException {
-    TaskDto task = getTask(taskId);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId,
-                                                                       getCurrentUserName()));
-    }
+    TaskDto task = getEditableTask(taskId);
     task.setDescription(description);
     task = taskService.updateTask(task);
     return toTaskModel(task);
@@ -1161,11 +1148,12 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param taskId the task, which the current user may edit
    * @param username the assignee's login, with or without a leading {@code @}
    * @return the updated task
-   * @throws ObjectNotFoundException when the task or the user doesn't exist
-   * @throws IllegalAccessException when the current user may not edit the
-   *           task or the assignee can't access it, or, in a call limited to
-   *           a space, the assignee is neither a member nor a super manager
-   *           of it
+   * @throws ObjectNotFoundException when the task doesn't exist or the current
+   *           user can't access it, or the user doesn't exist
+   * @throws IllegalAccessException when the current user can access the task
+   *           but may not edit it, or the assignee can't access it, or, in a call
+   *           limited to a space, the assignee is neither a member nor a super
+   *           manager of it
    */
   public TaskModel assignTask(long taskId, String username) throws ObjectNotFoundException, IllegalAccessException {
     if (StringUtils.isBlank(username)) {
@@ -1173,13 +1161,9 @@ public class TaskMcpTool implements McpToolPlugin {
     } else {
       username = username.startsWith("@") ? username.substring(1) : username;
     }
-    TaskDto task = getTask(taskId);
+    TaskDto task = getEditableTask(taskId);
     Identity userAclIdentity = userAcl.getUserIdentity(username);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
-    } else if (userAclIdentity == null) {
+    if (userAclIdentity == null) {
       throw new ObjectNotFoundException("User with login '%s' wasn't found");
     } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), username)) {
       throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, username));
@@ -1199,11 +1183,12 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param taskId the task, which the current user may edit
    * @param username the coworker's login, with or without a leading {@code @}
    * @return the updated task
-   * @throws ObjectNotFoundException when the task or the user doesn't exist
-   * @throws IllegalAccessException when the current user may not edit the
-   *           task or the coworker can't access it, or, in a call limited to
-   *           a space, the coworker is neither a member nor a super manager
-   *           of it
+   * @throws ObjectNotFoundException when the task doesn't exist or the current
+   *           user can't access it, or the user doesn't exist
+   * @throws IllegalAccessException when the current user can access the task
+   *           but may not edit it, or the coworker can't access it, or, in a call
+   *           limited to a space, the coworker is neither a member nor a super
+   *           manager of it
    */
   public TaskModel addTaskCoworker(long taskId, String username) throws ObjectNotFoundException, IllegalAccessException {
     if (StringUtils.isBlank(username)) {
@@ -1211,13 +1196,9 @@ public class TaskMcpTool implements McpToolPlugin {
     } else {
       username = username.startsWith("@") ? username.substring(1) : username;
     }
-    TaskDto task = getTask(taskId);
+    TaskDto task = getEditableTask(taskId);
     Identity userAclIdentity = userAcl.getUserIdentity(username);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
-    } else if (userAclIdentity == null) {
+    if (userAclIdentity == null) {
       throw new ObjectNotFoundException("User with login '%s' wasn't found");
     } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), username)) {
       throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, username));
@@ -1286,21 +1267,16 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param taskId the task, which the current user may edit
    * @param labelId a label of the task's project; for a task in no project,
    *          a personal label of the current user
-   * @throws IllegalAccessException when the current user may not edit the
-   *           task
-   * @throws ObjectNotFoundException when the task doesn't exist, or the label
-   *           doesn't exist or belongs to another project than the task's
-   *           or, for a task in no project, is not a personal label of the
-   *           current user
+   * @throws IllegalAccessException when the current user can access the task
+   *           but may not edit it
+   * @throws ObjectNotFoundException when the task doesn't exist or the current
+   *           user can't access it, or the label doesn't exist or belongs to
+   *           another project than the task's or, for a task in no project,
+   *           is not a personal label of the current user
    */
   @SneakyThrows
   public void addProjectLabelToTask(Long taskId, Long labelId) throws IllegalAccessException, ObjectNotFoundException {
-    TaskDto task = getTask(taskId);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
-    }
+    TaskDto task = getEditableTask(taskId);
     checkTaskLabel(task, labelId);
     labelService.addTaskToLabel(task, labelId);
   }
@@ -1311,33 +1287,23 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param taskId the task, which the current user may edit
    * @param labelId a label of the task's project; for a task in no project,
    *          a personal label of the current user
-   * @throws IllegalAccessException when the current user may not edit the
-   *           task
-   * @throws ObjectNotFoundException when the task doesn't exist, or the label
-   *           doesn't exist or belongs to another project than the task's
-   *           or, for a task in no project, is not a personal label of the
-   *           current user
+   * @throws IllegalAccessException when the current user can access the task
+   *           but may not edit it
+   * @throws ObjectNotFoundException when the task doesn't exist or the current
+   *           user can't access it, or the label doesn't exist or belongs to
+   *           another project than the task's or, for a task in no project,
+   *           is not a personal label of the current user
    */
   @SneakyThrows
   public void removeProjectLabelFromTask(Long taskId, Long labelId) throws IllegalAccessException, ObjectNotFoundException {
-    TaskDto task = getTask(taskId);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
-    }
+    TaskDto task = getEditableTask(taskId);
     checkTaskLabel(task, labelId);
     labelService.removeTaskFromLabel(task, labelId);
   }
 
   @SneakyThrows
   public List<ProjectLabel> listTaskLabels(long taskId) throws IllegalAccessException, ObjectNotFoundException {
-    TaskDto task = getTask(taskId);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId, getCurrentUserName()));
-    }
+    TaskDto task = getAccessibleTask(taskId);
     return getTaskLabels(task, getProjectId(task), getCurrentUserAclIdentity());
   }
 
@@ -1357,12 +1323,7 @@ public class TaskMcpTool implements McpToolPlugin {
 
   @SneakyThrows
   public void updateTaskStatus(Long taskId, Long statusId) throws IllegalAccessException, ObjectNotFoundException {
-    TaskDto task = getTask(taskId);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
-    }
+    TaskDto task = getEditableTask(taskId);
     StatusDto status = statusService.getStatus(statusId);
     if (status == null || status.getProject().getId() != getProjectId(task)) {
       throw new ObjectNotFoundException(MSG_STATUS_NOT_FOUND.formatted(statusId,
@@ -1414,10 +1375,14 @@ public class TaskMcpTool implements McpToolPlugin {
    *
    * @param taskIds ids of the tasks, at most {@link #MAX_TO_LOAD}
    * @return the updated tasks
-   * @throws ObjectNotFoundException when a task is not found
+   * @throws ObjectNotFoundException when a task doesn't exist or the current
+   *           user can't access it
    */
   public List<TaskModel> unassignMeFromTasks(List<Long> taskIds) throws ObjectNotFoundException {
     Set<Long> uniqueTaskIds = toUniqueTaskIds(taskIds);
+    for (Long taskId : uniqueTaskIds) {
+      getAccessibleTask(taskId);
+    }
     List<TaskDto> updatedTasks = taskService.unassignTasks(new ArrayList<>(uniqueTaskIds), getCurrentUserAclIdentity());
     return updatedTasks.stream().map(this::toTaskModel).toList();
   }
@@ -1507,14 +1472,28 @@ public class TaskMcpTool implements McpToolPlugin {
     return toTaskModel(task);
   }
 
+  /**
+   * Gets a task the current user can edit. A task that does not exist and a
+   * task the user can't even access are refused alike, as not found: only a
+   * user who can see the task learns that it is not editable.
+   *
+   * @param taskId the task
+   * @return the task
+   * @throws ObjectNotFoundException when the task doesn't exist or the current
+   *           user can't access it
+   * @throws IllegalAccessException when the current user can access the task
+   *           but not edit it
+   */
   private TaskDto getEditableTask(long taskId) throws ObjectNotFoundException, IllegalAccessException {
     TaskDto task = getTask(taskId);
-    if (task == null) {
+    String username = getCurrentUserName();
+    if (task != null && userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), username)) {
+      return task;
+    } else if (task == null || !userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), username)) {
       throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, getCurrentUserName()));
+    } else {
+      throw new IllegalAccessException(MSG_TASK_NOT_EDITABLE.formatted(taskId, username));
     }
-    return task;
   }
 
   public ProjectModel updateProject(Long projectId,
@@ -1765,12 +1744,22 @@ public class TaskMcpTool implements McpToolPlugin {
     return project;
   }
 
-  private TaskDto getAccessibleTask(long taskId) throws ObjectNotFoundException, IllegalAccessException {
+  /**
+   * Gets a task the current user can access. Every tool that takes a task
+   * identifier reads the task here or in {@link #getEditableTask}: a task that
+   * does not exist and a task the user can't access are refused with the same
+   * exception and the same message, which names the identifier given and no
+   * user, so that no tool tells a hidden task from a missing one.
+   *
+   * @param taskId the task
+   * @return the task
+   * @throws ObjectNotFoundException when the task doesn't exist or the current
+   *           user can't access it
+   */
+  private TaskDto getAccessibleTask(long taskId) throws ObjectNotFoundException {
     TaskDto task = getTask(taskId);
-    if (task == null) {
+    if (task == null || !userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
       throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), getCurrentUserName())) {
-      throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId, getCurrentUserName()));
     }
     return task;
   }
@@ -2670,15 +2659,7 @@ public class TaskMcpTool implements McpToolPlugin {
     if (taskId == null) {
       throw new IllegalArgumentException("Task identifier is mandatory");
     }
-    String currentUsername = getCurrentUserName();
-    TaskDto task = getTask(taskId);
-    if (task == null) {
-      throw new ObjectNotFoundException(MSG_TASK_NOT_FOUND.formatted(taskId));
-    } else if (!userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), currentUsername)) {
-      throw new IllegalAccessException(MSG_TASK_NOT_ACCESSIBLE.formatted(taskId,
-                                                                         currentUsername));
-    }
-    return task;
+    return getAccessibleTask(taskId);
   }
 
   /**

@@ -84,9 +84,11 @@ public interface TaskService {
      * @param task the updated task.
      * @param identity the user updating the task.
      * @return TaskDto the updated task.
-     * @throws ObjectNotFoundException when the task is not found.
-     * @throws IllegalAccessException when the user cannot edit the task, or
-     *           cannot view the project of the given status.
+     * @throws ObjectNotFoundException when the task does not exist or the user
+     *           cannot view it: the two are refused alike, so that a refusal
+     *           does not tell whether a task the user cannot see exists.
+     * @throws IllegalAccessException when the user can view the task but not
+     *           edit it, or cannot view the project of the given status.
      * @throws IllegalArgumentException when the given status is not found.
      */
     TaskDto updateTask(long taskId, TaskDto task, Identity identity) throws ObjectNotFoundException, IllegalAccessException;
@@ -107,9 +109,10 @@ public interface TaskService {
      * @param statusId id of the status the tasks take
      * @param identity the user moving the tasks
      * @return the moved tasks
-     * @throws ObjectNotFoundException when a task is not found.
-     * @throws IllegalAccessException when the user cannot edit a task, or
-     *           cannot view the project of the given status.
+     * @throws ObjectNotFoundException when a task does not exist or the user
+     *           cannot view it.
+     * @throws IllegalAccessException when the user can view a task but not
+     *           edit it, or cannot view the project of the given status.
      * @throws IllegalArgumentException when the given status is not found.
      */
     List<TaskDto> moveTasks(List<Long> taskIds, long statusId, Identity identity) throws ObjectNotFoundException,
@@ -132,9 +135,10 @@ public interface TaskService {
      * @param taskIds ids of the tasks to remove the user from
      * @param identity the user to remove
      * @return the updated tasks
-     * @throws ObjectNotFoundException when a task is not found.
-     * @throws IllegalArgumentException when the user is neither the assignee nor
-     *           a coworker of a task.
+     * @throws ObjectNotFoundException when a task does not exist or the user
+     *           cannot view it.
+     * @throws IllegalArgumentException when the user can view a task but is
+     *           neither its assignee nor a coworker of it.
      */
     List<TaskDto> unassignTasks(List<Long> taskIds, Identity identity) throws ObjectNotFoundException;
 
