@@ -55,6 +55,18 @@ import org.exoplatform.task.util.TaskUtil;
     @TemplateConfig(pluginId = TaskEditionPlugin.ID, template = "war:/notification/templates/mail/TaskEditionPlugin.gtmpl") })
 public class MailTemplateProvider extends TemplateProvider {
 
+  /**
+   * The key of the {@link TemplateContext} entry naming the user a rendered
+   * notification is addressed to. The content links of the rich text a template
+   * renders show the title of their target only for that user, and a restricted
+   * label when the context names none. It holds the value of
+   * {@code MailTemplateContentTransformerService.RECIPIENT_KEY}
+   * (social-component-notification), which the transformer reads; it is a
+   * literal so that this module compiles against a social release that does
+   * not declare that constant.
+   */
+  private static final String RECIPIENT_KEY = "RECIPIENT";
+
   private UserService          userService;
 
   public MailTemplateProvider(InitParams initParams, UserService userService) {
@@ -91,6 +103,7 @@ public class MailTemplateProvider extends TemplateProvider {
       String actionName = notification.getValueOwnerParameter(NotificationUtils.ACTION_NAME.getKey());
 
       TemplateContext templateContext = new TemplateContext(notification.getKey().getId(), language);
+      templateContext.put(RECIPIENT_KEY, notification.getTo());
       Identity author = CommonsUtils.getService(IdentityManager.class)
                                     .getOrCreateIdentity(OrganizationIdentityProvider.NAME, notificationCreator, true);
       Profile profile = author.getProfile();

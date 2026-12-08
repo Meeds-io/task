@@ -64,6 +64,18 @@ public class PushTemplateProvider extends TemplateProvider {
 
   public static final String EXTERNAL_LABEL_TAG = "external.label.tag";
 
+  /**
+   * The key of the {@link TemplateContext} entry naming the user a rendered
+   * notification is addressed to. The content links of the rich text a template
+   * renders show the title of their target only for that user, and a restricted
+   * label when the context names none. It holds the value of
+   * {@code MailTemplateContentTransformerService.RECIPIENT_KEY}
+   * (social-component-notification), which the transformer reads; it is a
+   * literal so that this module compiles against a social release that does
+   * not declare that constant.
+   */
+  private static final String RECIPIENT_KEY = "RECIPIENT";
+
   public PushTemplateProvider(InitParams initParams) {
     super(initParams);
     this.templateBuilders.put(PluginKey.key(TaskAssignPlugin.ID), new TemplateBuilder());
@@ -73,6 +85,23 @@ public class PushTemplateProvider extends TemplateProvider {
     this.templateBuilders.put(PluginKey.key(TaskCommentPlugin.ID), new CommentTemplateBuilder());
     this.templateBuilders.put(PluginKey.key(TaskMentionPlugin.ID), new TemplateBuilder());
     this.templateBuilders.put(PluginKey.key(TaskEditionPlugin.ID), new TemplateBuilder());
+  }
+
+  /**
+   * Creates the template context of a push notification, naming the user it is
+   * addressed to so that the content links of the rich text it renders are
+   * resolved for that user.
+   *
+   * @param pluginId the id of the plugin whose template is processed
+   * @param notification the notification the message is built for
+   * @param language the language of the recipient
+   * @return a new {@link TemplateContext} on the channel of this provider naming
+   *         the notification's recipient
+   */
+  private TemplateContext newTemplateContext(String pluginId, NotificationInfo notification, String language) {
+    TemplateContext templateContext = TemplateContext.newChannelInstance(getChannelKey(), pluginId, language);
+    templateContext.put(RECIPIENT_KEY, notification.getTo());
+    return templateContext;
   }
 
   private class TemplateBuilder extends AbstractTemplateBuilder {
@@ -103,7 +132,7 @@ public class PushTemplateProvider extends TemplateProvider {
       }
 
       String language = getLanguage(notification);
-      TemplateContext templateContext = TemplateContext.newChannelInstance(getChannelKey(), pluginId, language);
+      TemplateContext templateContext = newTemplateContext(pluginId, notification, language);
 
       String creator = notification.getValueOwnerParameter(NotificationUtils.CREATOR.getKey());
       String projectName = notification.getValueOwnerParameter(NotificationUtils.PROJECT_NAME);
@@ -197,7 +226,7 @@ public class PushTemplateProvider extends TemplateProvider {
       }
 
       String language = getLanguage(notification);
-      TemplateContext templateContext = TemplateContext.newChannelInstance(getChannelKey(), pluginId, language);
+      TemplateContext templateContext = newTemplateContext(pluginId, notification, language);
 
       List<String> creator = parseListUser(notification.getValueOwnerParameter(NotificationUtils.CREATOR.getKey()));
       String projectName = notification.getValueOwnerParameter(NotificationUtils.PROJECT_NAME);
