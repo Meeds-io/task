@@ -864,24 +864,33 @@ public class TaskRestService implements ResourceContainer {
                             @RequestBody(description = "label object to update", required = true) LabelDto label) {
     try {
     Identity currentUser = ConversationState.getCurrent().getIdentity();
-    if (label == null) {
+    // The body is only the new values of the label in the address
+    if (label == null || label.getId() != labelId) {
       return Response.status(Response.Status.BAD_REQUEST).build();
     }
-
+    LabelDto storedLabel = labelService.getLabel(labelId);
+    if (storedLabel == null) {
+      return Response.status(Response.Status.NOT_FOUND).build();
+    }
+    // The edit right is the one on the stored label's own project, never on
+    // the project the body names
+    if (storedLabel.getProject() == null) {
+      return Response.status(Response.Status.FORBIDDEN).build();
+    }
       try {
-        ProjectDto project = projectService.getProject(label.getProject().getId());
+        ProjectDto project = projectService.getProject(storedLabel.getProject().getId());
         if (project == null) {
           return Response.status(Response.Status.NOT_FOUND).build();
         }
         if (!project.canEdit(currentUser)) {
           return Response.status(Response.Status.FORBIDDEN).build();
         }
+        if (label.getProject() == null || label.getProject().getId() != project.getId()) {
+          return Response.status(Response.Status.BAD_REQUEST).build();
+        }
       }catch (Exception e) {
         return Response.status(Response.Status.BAD_REQUEST).build();
       }
-    if (labelService.getLabel(labelId)==null) {
-      return Response.status(Response.Status.NOT_FOUND).build();
-    }
       label = labelService.updateLabel(label);
     return Response.ok(label).build();
         } catch (Exception e) {
