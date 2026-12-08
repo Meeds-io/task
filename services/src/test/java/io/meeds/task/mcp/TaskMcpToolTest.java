@@ -1084,6 +1084,50 @@ public class TaskMcpToolTest {
   }
 
   @Test
+  public void addProjectMemberNamingAMembershipShouldBeRefused() throws Exception {// NOSONAR
+    ProjectDto project = mockLenientEditableProject(Set.of(USER), Set.of());
+
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                                              () -> tool.addProjectMember(PROJECT_ID, "member:/spaces/team"));
+    assertTrue(e.getMessage().contains("'member:/spaces/team'"));
+    assertThrows(IllegalArgumentException.class, () -> tool.addProjectMember(PROJECT_ID, "@member:/spaces/team"));
+
+    verify(project, never()).setParticipator(any());
+    verify(projectService, never()).updateProject(any());
+  }
+
+  @Test
+  public void addProjectMemberNamingAGroupShouldBeRefused() throws Exception {// NOSONAR
+    ProjectDto project = mockLenientEditableProject(Set.of(USER), Set.of());
+
+    assertThrows(IllegalArgumentException.class, () -> tool.addProjectMember(PROJECT_ID, "/spaces/team"));
+
+    verify(project, never()).setParticipator(any());
+    verify(projectService, never()).updateProject(any());
+  }
+
+  @Test
+  public void setProjectManagerNamingAMembershipShouldBeRefused() throws Exception {// NOSONAR
+    ProjectDto project = mockLenientEditableProject(Set.of(USER), Set.of());
+
+    assertThrows(IllegalArgumentException.class, () -> tool.setProjectManager(PROJECT_ID, "manager:/spaces/team"));
+    assertThrows(IllegalArgumentException.class, () -> tool.setProjectManager(PROJECT_ID, "@manager:/spaces/team"));
+
+    verify(project, never()).setManager(any());
+    verify(projectService, never()).updateProject(any());
+  }
+
+  @Test
+  public void setProjectManagerNamingAGroupShouldBeRefused() throws Exception {// NOSONAR
+    ProjectDto project = mockLenientEditableProject(Set.of(USER), Set.of());
+
+    assertThrows(IllegalArgumentException.class, () -> tool.setProjectManager(PROJECT_ID, "/spaces/team"));
+
+    verify(project, never()).setManager(any());
+    verify(projectService, never()).updateProject(any());
+  }
+
+  @Test
   public void addProjectMemberOnSpaceProjectShouldBeRefused() throws Exception {// NOSONAR
     mockSpace();
     ProjectDto project = mockEditableProject(Set.of(SPACE_MANAGERS), Set.of(SPACE_MEMBERS));
@@ -3946,6 +3990,22 @@ public class TaskMcpToolTest {
     lenient().when(project.getParticipator()).thenReturn(participators);
     when(projectService.getProject(PROJECT_ID)).thenReturn(project);
     when(project.canEdit(currentIdentity)).thenReturn(true);
+    return project;
+  }
+
+  /**
+   * An editable project of no space, whose stubs are lenient since the call
+   * under test is refused before the project is read.
+   */
+  @SneakyThrows
+  private ProjectDto mockLenientEditableProject(Set<String> managers, Set<String> participators) {
+    ProjectDto project = mock(ProjectDto.class);
+    lenient().when(project.getId()).thenReturn(PROJECT_ID);
+    lenient().when(project.getManager()).thenReturn(managers);
+    lenient().when(project.getParticipator()).thenReturn(participators);
+    lenient().when(projectService.getProject(PROJECT_ID)).thenReturn(project);
+    lenient().when(project.canEdit(currentIdentity)).thenReturn(true);
+    lenient().when(projectService.updateProject(project)).thenReturn(project);
     return project;
   }
 

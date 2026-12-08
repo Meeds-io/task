@@ -138,9 +138,11 @@ export default {
                   && attendee.providerId === this.invitedAttendee.providerId;
       });
       if (!found) {
-        this.participator.push(
-          this.$suggesterService.convertSuggesterItemToIdentity(this.invitedAttendee),
-        );
+        // the group of a space is kept: the project names the space by it, and its pretty name changes when the space is renamed
+        this.participator.push({
+          ...this.$suggesterService.convertSuggesterItemToIdentity(this.invitedAttendee),
+          groupId: this.invitedAttendee.groupId,
+        });
       }
       this.spaces = this.participator.filter(attendee => attendee.providerId === 'space');
       this.users = this.participator.filter(attendee => attendee.providerId === 'organization');
@@ -171,6 +173,8 @@ export default {
             id: `space:${eXo.env.portal.spaceName}`,
             providerId: 'space',
             remoteId: eXo.env.portal.spaceName,
+            // spaceGroup holds the space group without its /spaces/ prefix
+            groupId: `/spaces/${eXo.env.portal.spaceGroup}`,
             profile: {
               avatar: `/portal/rest/v1/social/spaces/${eXo.env.portal.spaceName}/avatar`,
               fullname: eXo.env.portal.spaceDisplayName,
