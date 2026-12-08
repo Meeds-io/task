@@ -36,6 +36,7 @@ import org.exoplatform.services.security.Identity;
 import org.exoplatform.social.core.identity.provider.OrganizationIdentityProvider;
 import org.exoplatform.social.core.manager.IdentityManager;
 import org.exoplatform.social.core.profile.ProfileFilter;
+import org.exoplatform.social.core.space.SpaceUtils;
 import org.exoplatform.social.core.space.model.Space;
 import org.exoplatform.social.core.space.spi.SpaceService;
 import org.exoplatform.social.core.identity.SpaceMemberFilterListAccess.Type;
@@ -61,7 +62,9 @@ import javax.annotation.security.RolesAllowed;
 import javax.ws.rs.*;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
+import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Path("/projects")
 @Tag(name = "/projects", description = "Managing tasks")
@@ -69,6 +72,8 @@ import java.util.*;
 public class ProjectRestService implements ResourceContainer {
 
   private static final Log LOG = ExoLogger.getLogger(ProjectRestService.class);
+
+  private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}");
 
   private TaskService      taskService;
 
@@ -421,6 +426,8 @@ public class ProjectRestService implements ResourceContainer {
               participator.put("id", "space:" + spaceP.getPrettyName());
               participator.put("remoteId", spaceP.getPrettyName());
               participator.put("providerId", "space");
+              // the project names the space by its group, which a rename of the space leaves as it was
+              participator.put("groupId", spaceP.getGroupId());
               JSONObject profile = new JSONObject();
               profile.put("fullName", spaceP.getDisplayName());
               profile.put("originalName", spaceP.getPrettyName());
@@ -573,6 +580,10 @@ public class ProjectRestService implements ResourceContainer {
             paticipator.add(name);
           });
         }
+        if (!isMemberOfSpacesNamedBy(currentUser, managers, paticipator)) {
+          LOG.warn("User {} attempts to create a project shared with the group of a space they are not a member of", currentUser);
+          return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
         project = ProjectUtil.newProjectInstanceDto(projectDto.getName(), description, managers, paticipator);
       } else {
         project = ProjectUtil.newProjectInstanceDto(projectDto.getName(), description, currentUser);
@@ -629,6 +640,10 @@ public class ProjectRestService implements ResourceContainer {
         }
       }
       if (!projectService.getProject(projectId).canEdit(identity)) {
+        return Response.status(Response.Status.UNAUTHORIZED).build();
+      }
+      if (!isMemberOfSpacesAddedBy(identity.getUserId(), projectId, projectDto)) {
+        LOG.warn("User {} attempts to share a project with the group of a space they are not a member of", identity.getUserId());
         return Response.status(Response.Status.UNAUTHORIZED).build();
       }
 
@@ -821,6 +836,84 @@ public class ProjectRestService implements ResourceContainer {
       LOG.error("Can't get Project Participants {}", idProject, e);
       return Response.serverError().entity(e.getMessage()).build();
     }
+  }
+
+  /**
+   * Applies, to the managers and participants a client gives a project, the
+   * rule a project created under a space is held to: the user is a member of
+   * the space. A manager or participant entry ({@code <role>:<group>}) naming
+   * a group under {@code /spaces/} gives the project to that space, so the
+   * group must be the one of an existing space the user is a member of, as
+   * the space itself holds it: a group written in another form, which a lookup
+   * may still resolve to a space, is refused. A group under {@code /spaces/}
+   * that is no space's group is refused as well, so that a refusal does not
+   * tell a space the user can't see from one that doesn't exist. Entries
+   * naming a user or a group outside the spaces are not concerned.
+   *
+   * @param username the user creating or updating the project
+   * @param managers the manager entries given for the project
+   * @param participators the participant entries given for the project
+   * @return true when every space group the entries name is the group of a
+   *         space the user is a member of
+   */
+  private boolean isMemberOfSpacesNamedBy(String username, Set<String> managers, Set<String> participators) {
+    Set<String> entries = new HashSet<>(managers);
+    entries.addAll(participators);
+    for (String entry : entries) {
+      int index = entry == null ? -1 : entry.indexOf(':');
+      String groupId = index < 0 ? null : entry.substring(index + 1);
+      if (groupId != null && isUnderSpacesInAnyForm(groupId)) {
+        Space space = spaceService.getSpaceByGroupId(groupId);
+        if (space == null || !groupId.equals(space.getGroupId()) || !spaceService.isMember(space, username)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Tells whether a group is under {@code /spaces/} once written in its plain
+   * form (letters without case, accents, marks or the sharp s), since the
+   * project's lists are compared with the groups without regard to the form
+   * they are written in.
+   *
+   * @param groupId the group of an entry
+   * @return true when the group, so written, starts with {@code /spaces/}
+   */
+  private static boolean isUnderSpacesInAnyForm(String groupId) {
+    String plain = COMBINING_MARKS.matcher(Normalizer.normalize(groupId, Normalizer.Form.NFKD)).replaceAll("");
+    return plain.replace("\u00df", "s")
+                .replace("\u1e9e", "s")
+                .toLowerCase(Locale.ROOT)
+                .startsWith(SpaceUtils.SPACE_GROUP_PREFIX);
+  }
+
+  /**
+   * Applies {@link #isMemberOfSpacesNamedBy(String, Set, Set)} to the entries
+   * an update adds to the managers and to the participants of a project. An
+   * entry the project already holds in the same list is kept as it is, so
+   * that a user who edits the project without being a member of a space it
+   * already names can still save it.
+   *
+   * @param username the user updating the project
+   * @param projectId the project updated
+   * @param update the project as the client sends it
+   * @return true when every space group the update adds is the group of a
+   *         space the user is a member of
+   */
+  private boolean isMemberOfSpacesAddedBy(String username, long projectId, ProjectDto update) {
+    return isMemberOfSpacesNamedBy(username,
+                                   entriesAdded(update.getManager(), projectService.getManager(projectId)),
+                                   entriesAdded(update.getParticipator(), projectService.getParticipator(projectId)));
+  }
+
+  private static Set<String> entriesAdded(Set<String> received, Set<String> stored) {
+    Set<String> added = received == null ? new HashSet<>() : new HashSet<>(received);
+    if (stored != null) {
+      added.removeAll(stored);
+    }
+    return added;
   }
 
   private void addParticipantToUserList(JSONArray usersJsonArray,
