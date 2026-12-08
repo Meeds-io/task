@@ -649,18 +649,6 @@ public class TestTaskRestService {
     verify(commentService, times(1)).getCommentsWithSubs(anyLong(), anyInt(), anyInt());
   }
 
-  private TaskRestService newTaskRestService() {
-    return new TaskRestService(taskService,
-                               commentService,
-                               projectService,
-                               statusService,
-                               userService,
-                               spaceService,
-                               labelService,
-                               favoriteService,
-                               identityManager);
-  }
-
   /** Calls every endpoint that takes the task id 1, and returns each response. */
   private Map<String, Response> callsOfTheTaskEndpoints(TaskRestService taskRestService) {
     Map<String, Response> responses = new LinkedHashMap<>();
