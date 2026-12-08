@@ -1194,4 +1194,161 @@ public class TestTaskRestService {
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     assertTrue(((PaginatedTaskList) response.getEntity()).getTasks().isEmpty());
   }
+
+  @Test
+  public void testEditLabelUpdatesTheLabelOfTheAddress() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto project = projectManagedBy(1L, "root");
+    LabelDto storedLabel = labelOf(5L, "old", project);
+    LabelDto body = labelOf(5L, "renamed", project);
+    when(labelService.getLabel(5L)).thenReturn(storedLabel);
+    when(projectService.getProject(1L)).thenReturn(project);
+    when(labelService.updateLabel(body)).thenReturn(body);
+
+    Response response = taskRestService.editLabel(5L, body);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    assertSame(body, response.getEntity());
+    verify(labelService).updateLabel(body);
+  }
+
+  /**
+   * The body's id must be the address's id. The stubs of the address label and
+   * of its project make the id mismatch the only reason of the refusal.
+   */
+  @Test
+  public void testEditLabelRefusesABodyWhoseIdIsNotTheAddressOne() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto projectA = projectManagedBy(1L, "root");
+    ProjectDto projectB = projectManagedBy(2L, "john");
+    lenient().when(labelService.getLabel(5L)).thenReturn(labelOf(5L, "a", projectA));
+    lenient().when(labelService.getLabel(7L)).thenReturn(labelOf(7L, "b", projectB));
+    lenient().when(projectService.getProject(1L)).thenReturn(projectA);
+
+    Response response = taskRestService.editLabel(5L, labelOf(7L, "renamed", projectA));
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+    verify(labelService, never()).updateLabel(any(LabelDto.class));
+  }
+
+  /**
+   * The edit right is read on the stored label's own project, never on the
+   * project the body names. The stub of the body's project makes it the only
+   * one that would allow the edit.
+   */
+  @Test
+  public void testEditLabelRefusesALabelOfAProjectTheUserCannotEdit() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto projectA = projectManagedBy(1L, "root");
+    ProjectDto projectB = projectManagedBy(2L, "john");
+    when(labelService.getLabel(6L)).thenReturn(labelOf(6L, "b", projectB));
+    when(projectService.getProject(2L)).thenReturn(projectB);
+    lenient().when(projectService.getProject(1L)).thenReturn(projectA);
+
+    Response response = taskRestService.editLabel(6L, labelOf(6L, "renamed", projectA));
+
+    assertEquals(Response.Status.FORBIDDEN.getStatusCode(), response.getStatus());
+    verify(labelService, never()).updateLabel(any(LabelDto.class));
+  }
+
+  /**
+   * The user manages both projects, and the body names project B for a label
+   * stored in project A. The stub of project B makes the project mismatch the
+   * only reason of the refusal.
+   */
+  @Test
+  public void testEditLabelRefusesABodyWhoseProjectIsNotTheStoredOne() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto projectA = projectManagedBy(1L, "root");
+    ProjectDto projectB = projectManagedBy(2L, "root");
+    when(labelService.getLabel(5L)).thenReturn(labelOf(5L, "a", projectA));
+    when(projectService.getProject(1L)).thenReturn(projectA);
+    lenient().when(projectService.getProject(2L)).thenReturn(projectB);
+
+    Response response = taskRestService.editLabel(5L, labelOf(5L, "renamed", projectB));
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+    verify(labelService, never()).updateLabel(any(LabelDto.class));
+  }
+
+  @Test
+  public void testEditLabelRefusesABodyWithNoProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto project = projectManagedBy(1L, "root");
+    when(labelService.getLabel(5L)).thenReturn(labelOf(5L, "a", project));
+    when(projectService.getProject(1L)).thenReturn(project);
+
+    Response response = taskRestService.editLabel(5L, labelOf(5L, "renamed", null));
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+    verify(labelService, never()).updateLabel(any(LabelDto.class));
+  }
+
+  @Test
+  public void testEditLabelRefusesALabelOfNoProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto project = projectManagedBy(1L, "root");
+    when(labelService.getLabel(5L)).thenReturn(labelOf(5L, "personal", null));
+
+    Response response = taskRestService.editLabel(5L, labelOf(5L, "renamed", project));
+
+    assertEquals(Response.Status.FORBIDDEN.getStatusCode(), response.getStatus());
+    verify(labelService, never()).updateLabel(any(LabelDto.class));
+  }
+
+  @Test
+  public void testEditLabelOfAnUnknownLabelAnswersNotFound() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto project = projectManagedBy(1L, "root");
+
+    Response response = taskRestService.editLabel(9L, labelOf(9L, "renamed", project));
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), response.getStatus());
+    verify(labelService, never()).updateLabel(any(LabelDto.class));
+  }
+
+  @Test
+  public void testEditLabelRefusesAMissingBody() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+
+    Response response = taskRestService.editLabel(5L, null);
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+    verify(labelService, never()).updateLabel(nullable(LabelDto.class));
+  }
+
+  private TaskRestService newTaskRestService() {
+    return new TaskRestService(taskService,
+                               commentService,
+                               projectService,
+                               statusService,
+                               userService,
+                               spaceService,
+                               labelService,
+                               favoriteService,
+                               identityManager);
+  }
+
+  private ProjectDto projectManagedBy(long id, String manager) {
+    ProjectDto project = new ProjectDto();
+    project.setId(id);
+    project.setManager(new HashSet<>(Collections.singleton(manager)));
+    return project;
+  }
+
+  private LabelDto labelOf(long id, String name, ProjectDto project) {
+    LabelDto label = new LabelDto();
+    label.setId(id);
+    label.setName(name);
+    label.setProject(project);
+    return label;
+  }
 }
