@@ -1106,8 +1106,9 @@ public class TaskMcpToolTest {
 
   /**
    * A user who can access a task but not edit it still learns that it is not
-   * editable, from each tool that edits: the refusal that hides a task never
-   * hides this one, and the tools that only read keep answering.
+   * editable, from each tool that reads the task through the edit check: the
+   * refusal that hides a task never hides this one, and the tools that only
+   * read keep answering.
    * Mutant: a task the user can access but not edit refused as not found.
    *
    * @throws Exception never
@@ -1119,13 +1120,20 @@ public class TaskMcpToolTest {
     when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(false);
 
     Map<String, ToolCall> calls = taskToolCalls();
-    for (String name : List.of("update_task_title",
+    for (String name : List.of("add_task_comment",
+                               "update_task_title",
                                "update_task_description",
+                               "assign_task",
+                               "assign_task_to_me",
+                               "add_task_coworker",
+                               "add_project_label_to_task",
+                               "remove_project_label_from_task",
+                               "update_task_status",
+                               "move_tasks_to_project",
                                "set_task_dates",
                                "complete_task",
                                "reopen_task",
-                               "set_task_priority",
-                               "move_tasks_to_project")) {
+                               "set_task_priority")) {
       Exception refusal = assertThrows(name + " must refuse", Exception.class, calls.get(name)::call);
       assertEquals(name, IllegalAccessException.class, refusal.getClass());
       assertEquals(name, "Task with identifier '12' is not editable for user 'root'", refusal.getMessage());
