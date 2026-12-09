@@ -36,6 +36,8 @@ import static org.mockito.ArgumentMatchers.intThat;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -58,6 +60,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.ListResourceBundle;
@@ -485,6 +488,7 @@ public class TaskMcpToolTest {
   public void updateTaskTitleWhenCurrentUserCannotEditShouldThrowException() throws Exception {// NOSONAR
     TaskDto task = mockTask();
     when(taskService.getTask(TASK_ID)).thenReturn(task);
+    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(false);
 
     tool.updateTaskTitle(TASK_ID, TASK_TITLE);
@@ -875,6 +879,7 @@ public class TaskMcpToolTest {
     lenient().when(taskService.moveTasks(any(), anyLong(), any())).thenReturn(List.of(task));
     mockEditableTask(TASK_ID, task);
     when(taskService.getTask(otherTaskId)).thenReturn(otherTask);
+    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(otherTaskId), USER)).thenReturn(true);
     when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(otherTaskId), USER)).thenReturn(false);
 
     try {
@@ -938,6 +943,8 @@ public class TaskMcpToolTest {
     long otherTaskId = 13L;
     TaskDto task = mockTaskWithProject();
     TaskDto otherTask = mockTaskWithProject(otherTaskId, new Date());
+    mockAccessibleTask(TASK_ID, task);
+    mockAccessibleTask(otherTaskId, otherTask);
     when(taskService.unassignTasks(List.of(TASK_ID, otherTaskId), currentIdentity)).thenReturn(List.of(task, otherTask));
 
     List<TaskModel> updated = tool.unassignMeFromTasks(List.of(TASK_ID, otherTaskId));
@@ -952,6 +959,7 @@ public class TaskMcpToolTest {
   @Test
   public void unassignMeFromTasksShouldUnassignADuplicatedTaskIdOnce() throws Exception {// NOSONAR
     TaskDto task = mockTaskWithProject();
+    mockAccessibleTask(TASK_ID, task);
     when(taskService.unassignTasks(List.of(TASK_ID), currentIdentity)).thenReturn(List.of(task));
 
     tool.unassignMeFromTasks(List.of(TASK_ID, TASK_ID));
@@ -1050,8 +1058,87 @@ public class TaskMcpToolTest {
   public void setTaskDatesWhenCurrentUserCannotEditShouldThrowException() throws Exception {// NOSONAR
     TaskDto task = mockTask();
     when(taskService.getTask(TASK_ID)).thenReturn(task);
+    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(true);
     when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(false);
     tool.setTaskDates(TASK_ID, "2024-01-01", null);
+  }
+
+  /**
+   * A task the user can't access and a task that does not exist get the same
+   * answer from every tool that takes a task identifier: the same exception
+   * and the same message, which names the identifier given and no user, and
+   * no tool reaches a write. A caller probing task identifiers learns nothing
+   * from the answer.
+   * Mutants: the user named in the message, and the access check left out of
+   * the edit helper (a hidden task is then refused as not editable).
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void everyTaskToolRefusesAHiddenTaskAsItRefusesAMissingOne() throws Exception {// NOSONAR
+    mockViewableProject(TARGET_PROJECT_ID);
+    doThrow(new EntityNotFoundException(TASK_ID, TaskDto.class)).when(taskService).getTask(TASK_ID);
+    Map<String, Exception> missing = refusalsOfTheTaskTools();
+
+    // the task exists and the user can neither access it nor edit it
+    doReturn(mockTask()).when(taskService).getTask(TASK_ID);
+    Map<String, Exception> hidden = refusalsOfTheTaskTools();
+
+    assertEquals(missing.keySet(), hidden.keySet());
+    missing.forEach((name, refusal) -> {
+      Exception hiddenRefusal = hidden.get(name);
+      assertEquals(name, ObjectNotFoundException.class, refusal.getClass());
+      assertEquals(name, "Task with identifier '12' is not found", refusal.getMessage());
+      assertEquals(name, refusal.getClass(), hiddenRefusal.getClass());
+      assertEquals(name, refusal.getMessage(), hiddenRefusal.getMessage());
+      assertFalse(name, hiddenRefusal.getMessage().contains(USER));
+      assertFalse(name, hiddenRefusal.getMessage().contains(OTHER_USER));
+    });
+    verify(taskService, never()).updateTask(any());
+    verify(taskService, never()).moveTasks(any(), anyLong(), any());
+    verify(taskService, never()).unassignTasks(any(), any());
+    verify(commentService, never()).addComment(any(TaskDto.class), anyString(), anyString());
+    verify(labelService, never()).addTaskToLabel(any(), any());
+    verify(labelService, never()).removeTaskFromLabel(any(), any());
+    verify(favoriteService, never()).createFavorite(any());
+    verify(favoriteService, never()).deleteFavorite(any());
+  }
+
+  /**
+   * A user who can access a task but not edit it still learns that it is not
+   * editable, from each tool that reads the task through the edit check: the
+   * refusal that hides a task never hides this one, and the tools that only
+   * read keep answering.
+   * Mutant: a task the user can access but not edit refused as not found.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aTaskTheUserCanAccessButNotEditIsRefusedAsNotEditableByTheEditTools() throws Exception {// NOSONAR
+    mockViewableProject(TARGET_PROJECT_ID);
+    mockAccessibleTask(TASK_ID, mockTask());
+    when(userAcl.hasEditPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(TASK_ID), USER)).thenReturn(false);
+
+    Map<String, ToolCall> calls = taskToolCalls();
+    for (String name : List.of("add_task_comment",
+                               "update_task_title",
+                               "update_task_description",
+                               "assign_task",
+                               "assign_task_to_me",
+                               "add_task_coworker",
+                               "add_project_label_to_task",
+                               "remove_project_label_from_task",
+                               "update_task_status",
+                               "move_tasks_to_project",
+                               "set_task_dates",
+                               "complete_task",
+                               "reopen_task",
+                               "set_task_priority")) {
+      Exception refusal = assertThrows(name + " must refuse", Exception.class, calls.get(name)::call);
+      assertEquals(name, IllegalAccessException.class, refusal.getClass());
+      assertEquals(name, "Task with identifier '12' is not editable for user 'root'", refusal.getMessage());
+    }
+    assertEquals(Long.valueOf(0L), tool.getProjectIdByTaskId(TASK_ID));
   }
 
   @Test
@@ -4328,6 +4415,49 @@ public class TaskMcpToolTest {
   }
 
   @SneakyThrows
+  private void mockAccessibleTask(long taskId, TaskDto task) {
+    when(taskService.getTask(taskId)).thenReturn(task);
+    when(userAcl.hasAccessPermission(TaskAclPlugin.OBJECT_TYPE, String.valueOf(taskId), USER)).thenReturn(true);
+  }
+
+  /**
+   * Calls every tool that takes the task {@link #TASK_ID} and returns what
+   * each one refuses with, by tool.
+   */
+  private Map<String, Exception> refusalsOfTheTaskTools() {
+    Map<String, Exception> refusals = new LinkedHashMap<>();
+    taskToolCalls().forEach((name, call) -> refusals.put(name, assertThrows(name + " must refuse", Exception.class, call::call)));
+    return refusals;
+  }
+
+  /** The call of every tool that takes the task {@link #TASK_ID}, by tool. */
+  private Map<String, ToolCall> taskToolCalls() {
+    Map<String, ToolCall> calls = new LinkedHashMap<>();
+    calls.put("get_task_by_id", () -> tool.getTaskById(TASK_ID));
+    calls.put("get_project_id_by_task_id", () -> tool.getProjectIdByTaskId(TASK_ID));
+    calls.put("list_task_comments_by_id", () -> tool.listTaskCommentsById(TASK_ID, null, null));
+    calls.put("add_task_comment", () -> tool.addTaskComment(TASK_ID, COMMENT));
+    calls.put("update_task_title", () -> tool.updateTaskTitle(TASK_ID, TASK_TITLE));
+    calls.put("update_task_description", () -> tool.updateTaskDescription(TASK_ID, "Description"));
+    calls.put("assign_task", () -> tool.assignTask(TASK_ID, OTHER_USER));
+    calls.put("assign_task_to_me", () -> tool.assignTaskToMe(TASK_ID));
+    calls.put("add_task_coworker", () -> tool.addTaskCoworker(TASK_ID, OTHER_USER));
+    calls.put("add_project_label_to_task", () -> tool.addProjectLabelToTask(TASK_ID, 99L));
+    calls.put("remove_project_label_from_task", () -> tool.removeProjectLabelFromTask(TASK_ID, 99L));
+    calls.put("list_task_labels", () -> tool.listTaskLabels(TASK_ID));
+    calls.put("update_task_status", () -> tool.updateTaskStatus(TASK_ID, 8L));
+    calls.put("move_tasks_to_project", () -> tool.moveTasksToProject(List.of(TASK_ID), TARGET_PROJECT_ID, null));
+    calls.put("unassign_me_from_tasks", () -> tool.unassignMeFromTasks(List.of(TASK_ID)));
+    calls.put("set_task_dates", () -> tool.setTaskDates(TASK_ID, "2024-01-01", null));
+    calls.put("complete_task", () -> tool.completeTask(TASK_ID));
+    calls.put("reopen_task", () -> tool.reopenTask(TASK_ID));
+    calls.put("set_task_priority", () -> tool.setTaskPriority(TASK_ID, Priority.HIGH));
+    calls.put("favorite_task", () -> tool.favoriteTask(TASK_ID));
+    calls.put("unfavorite_task", () -> tool.unfavoriteTask(TASK_ID));
+    return calls;
+  }
+
+  @SneakyThrows
   private TaskDto mockTask() {
     TaskDto task = mock(TaskDto.class);
     lenient().when(task.getId()).thenReturn(TASK_ID);
@@ -4452,6 +4582,11 @@ public class TaskMcpToolTest {
   @FunctionalInterface
   interface CheckedSupplier<T, E extends Throwable> {
     T get() throws E;
+  }
+
+  @FunctionalInterface
+  interface ToolCall {
+    void call() throws Exception;
   }
 
   private class TestableTaskMcpTool extends TaskMcpTool {

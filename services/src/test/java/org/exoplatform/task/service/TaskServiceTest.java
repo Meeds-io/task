@@ -387,16 +387,24 @@ public class TaskServiceTest {
     when(storage.getTaskById(1)).thenReturn(johnTask);
     when(storage.getTaskById(2)).thenReturn(maryTask);
     when(storage.getTaskById(3)).thenReturn(johnProjectTask);
+    // A task of mary's that john is mentioned in: he sees it, he can't edit it
+    TaskDto mentionedTask = new TaskDto();
+    mentionedTask.setId(5);
+    mentionedTask.setAssignee("mary");
+    when(storage.getTaskById(5)).thenReturn(mentionedTask);
+    when(commentHandler.findMentionedUsersOfTask(5L)).thenReturn(new HashSet<>(Collections.singletonList("john")));
     when(storage.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
     try (MockedStatic<CommonsUtils> commonsUtils = mockStatic(CommonsUtils.class)) {
       commonsUtils.when(() -> CommonsUtils.getService(UserACL.class)).thenReturn(userACL);
 
       // A task that does not exist
-      assertThrows(ObjectNotFoundException.class, () -> service.updateTask(4, new TaskDto(), john));
+      ObjectNotFoundException missing = assertThrows(ObjectNotFoundException.class,
+                                                     () -> service.updateTask(4, new TaskDto(), john));
 
       // Another user's personal task, with a status of a project that the
-      // given task declares john a participant of
+      // given task declares john a participant of: john can't see the task, so
+      // it is refused as a task that does not exist is, and he learns nothing
       StatusDto givenStatus = new StatusDto();
       givenStatus.setId(10L);
       ProjectDto givenProject = new ProjectDto();
@@ -407,7 +415,16 @@ public class TaskServiceTest {
       givenTask.setId(2);
       givenTask.setStatus(givenStatus);
       TaskDto maryTaskUpdate = givenTask;
-      assertThrows(IllegalAccessException.class, () -> service.updateTask(2, maryTaskUpdate, john));
+      ObjectNotFoundException hidden = assertThrows(ObjectNotFoundException.class,
+                                                    () -> service.updateTask(2, maryTaskUpdate, john));
+      assertEquals("Task 4 not found", missing.getMessage());
+      assertEquals("Task 2 not found", hidden.getMessage());
+      assertFalse(hidden.getMessage().contains("john"));
+
+      // A task john sees without being able to edit it
+      TaskDto mentionedTaskUpdate = new TaskDto();
+      mentionedTaskUpdate.setTitle("updated");
+      assertThrows(IllegalAccessException.class, () -> service.updateTask(5, mentionedTaskUpdate, john));
 
       // A move of john's task to a status of a project he cannot view
       TaskDto forbiddenMove = new TaskDto();

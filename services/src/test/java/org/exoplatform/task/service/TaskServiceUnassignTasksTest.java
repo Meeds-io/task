@@ -118,13 +118,48 @@ public class TaskServiceUnassignTasksTest extends AbstractTest {
     TaskDto johnsTask = createTask(JOHN, JACK);
     TaskDto marysTask = createTask(MARY);
 
-    assertThrows(IllegalArgumentException.class,
+    assertThrows(ObjectNotFoundException.class,
                  () -> taskService.unassignTasks(List.of(johnsTask.getId(), marysTask.getId()), new Identity(JOHN)));
     RequestLifeCycle.restartTransaction();
 
     assertEquals(JOHN, storedAssignee(johnsTask.getId()));
     assertEquals(Set.of(JACK), storedCoworkers(johnsTask.getId()));
     assertEquals(MARY, storedAssignee(marysTask.getId()));
+    assertTrue(TRANSACTION_ACTIVE_AT_BROADCAST.isEmpty());
+  }
+
+  @Test
+  public void unassignTasksRefusesAHiddenTaskAsItRefusesAMissingOne() throws Exception {
+    TaskDto marysTask = createTask(MARY);
+    long missingTaskId = marysTask.getId() + 1000;
+
+    ObjectNotFoundException hidden = assertThrows(ObjectNotFoundException.class,
+                                                  () -> taskService.unassignTasks(List.of(marysTask.getId()),
+                                                                                  new Identity(JOHN)));
+    ObjectNotFoundException missing = assertThrows(ObjectNotFoundException.class,
+                                                   () -> taskService.unassignTasks(List.of(missingTaskId),
+                                                                                   new Identity(JOHN)));
+
+    assertEquals("Task " + marysTask.getId() + " not found", hidden.getMessage());
+    assertEquals("Task " + missingTaskId + " not found", missing.getMessage());
+    assertFalse(hidden.getMessage().contains(JOHN));
+    assertFalse(missing.getMessage().contains(JOHN));
+  }
+
+  @Test
+  public void unassignTasksOfATaskTheUserSeesButIsNotAssignedToStaysRefusedAsNotAssigned() throws Exception {
+    TaskDto task = new TaskDto();
+    task.setTitle("Task created by john for mary");
+    task.setAssignee(MARY);
+    task.setCreatedBy(JOHN);
+    task = taskService.createTask(task);
+    RequestLifeCycle.restartTransaction();
+    long taskId = task.getId();
+
+    assertThrows(IllegalArgumentException.class, () -> taskService.unassignTasks(List.of(taskId), new Identity(JOHN)));
+    RequestLifeCycle.restartTransaction();
+
+    assertEquals(MARY, storedAssignee(taskId));
     assertTrue(TRANSACTION_ACTIVE_AT_BROADCAST.isEmpty());
   }
 
