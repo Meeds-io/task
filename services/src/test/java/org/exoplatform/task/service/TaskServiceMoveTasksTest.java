@@ -32,6 +32,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import org.exoplatform.commons.exception.ObjectNotFoundException;
 import org.exoplatform.commons.persistence.impl.EntityManagerService;
 import org.exoplatform.container.ExoContainerContext;
 import org.exoplatform.container.PortalContainer;
@@ -130,7 +131,7 @@ public class TaskServiceMoveTasksTest extends AbstractTest {
     TaskDto johnsTask = createPersonalTask(JOHN);
     TaskDto marysTask = createPersonalTask(MARY);
 
-    assertThrows(IllegalAccessException.class,
+    assertThrows(ObjectNotFoundException.class,
                  () -> taskService.moveTasks(List.of(johnsTask.getId(), marysTask.getId()),
                                              target.getId(),
                                              new Identity(JOHN)));
@@ -139,6 +140,27 @@ public class TaskServiceMoveTasksTest extends AbstractTest {
     assertNull("the task written before the refusal is rolled back", storedStatusId(johnsTask.getId()));
     assertNull(storedStatusId(marysTask.getId()));
     assertTrue(TRANSACTION_ACTIVE_AT_BROADCAST.isEmpty());
+  }
+
+  @Test
+  public void moveTasksRefusesAHiddenTaskAsItRefusesAMissingOne() throws Exception {
+    StatusDto target = defaultStatusOfProjectOf(JOHN);
+    TaskDto marysTask = createPersonalTask(MARY);
+    long missingTaskId = marysTask.getId() + 1000;
+
+    ObjectNotFoundException hidden = assertThrows(ObjectNotFoundException.class,
+                                                  () -> taskService.moveTasks(List.of(marysTask.getId()),
+                                                                              target.getId(),
+                                                                              new Identity(JOHN)));
+    ObjectNotFoundException missing = assertThrows(ObjectNotFoundException.class,
+                                                   () -> taskService.moveTasks(List.of(missingTaskId),
+                                                                               target.getId(),
+                                                                               new Identity(JOHN)));
+
+    assertEquals("Task " + marysTask.getId() + " not found", hidden.getMessage());
+    assertEquals("Task " + missingTaskId + " not found", missing.getMessage());
+    assertFalse(hidden.getMessage().contains(JOHN));
+    assertFalse(missing.getMessage().contains(JOHN));
   }
 
   private StatusDto defaultStatusOfProjectOf(String participant) {
