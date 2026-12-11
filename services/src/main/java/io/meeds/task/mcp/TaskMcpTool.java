@@ -1285,11 +1285,13 @@ public class TaskMcpTool implements McpToolPlugin {
    *
    * @param taskId the task, which the current user may edit
    * @param labelId a label of the task's project; for a task in no project,
-   *          any existing label
+   *          a personal label of the current user
    * @throws IllegalAccessException when the current user may not edit the
    *           task
    * @throws ObjectNotFoundException when the task doesn't exist, or the label
    *           doesn't exist or belongs to another project than the task's
+   *           or, for a task in no project, is not a personal label of the
+   *           current user
    */
   @SneakyThrows
   public void addProjectLabelToTask(Long taskId, Long labelId) throws IllegalAccessException, ObjectNotFoundException {
@@ -1308,11 +1310,13 @@ public class TaskMcpTool implements McpToolPlugin {
    *
    * @param taskId the task, which the current user may edit
    * @param labelId a label of the task's project; for a task in no project,
-   *          any existing label
+   *          a personal label of the current user
    * @throws IllegalAccessException when the current user may not edit the
    *           task
    * @throws ObjectNotFoundException when the task doesn't exist, or the label
    *           doesn't exist or belongs to another project than the task's
+   *           or, for a task in no project, is not a personal label of the
+   *           current user
    */
   @SneakyThrows
   public void removeProjectLabelFromTask(Long taskId, Long labelId) throws IllegalAccessException, ObjectNotFoundException {
@@ -2707,22 +2711,33 @@ public class TaskMcpTool implements McpToolPlugin {
 
   /**
    * Checks a label can be put on or taken off a task: it exists and, when the
-   * task is in a project, it is one of that project's labels. The label is
-   * the only argument of a label change beside the task, so in a call limited
-   * to the space of the task's project it can't reach a label of another
-   * project, of another space.
+   * task is in a project, it is one of that project's labels. A task in no
+   * project takes only the personal labels of the current user, those that
+   * belong to no project. The label is the only argument of a label change
+   * beside the task, so in a call limited to the space of the task's project
+   * it can't reach a label of another project, of another space.
    *
    * @param task the task
    * @param labelId the label
-   * @throws ObjectNotFoundException when the label doesn't exist or belongs
-   *           to another project than the task's, with the project's labels
+   * @throws ObjectNotFoundException when the label doesn't exist, belongs to
+   *           another project than the task's, or, for a task in no project,
+   *           is in a project or is another user's, with the project's labels
    */
   private void checkTaskLabel(TaskDto task, Long labelId) throws ObjectNotFoundException {
     long projectId = getProjectId(task);
     LabelDto label = labelService.getLabel(labelId);
-    if (label == null
-        || (projectId > 0 && (label.getProject() == null || label.getProject().getId() != projectId))) {
+    if (label == null || !isLabelOfTask(label, projectId)) {
       throwMissingLabel(labelId, projectId);
+    }
+  }
+
+  private boolean isLabelOfTask(LabelDto label, long projectId) {
+    if (projectId > 0) {
+      return label.getProject() != null && label.getProject().getId() == projectId;
+    } else {
+      return label.getProject() == null
+             && label.getUsername() != null
+             && label.getUsername().equals(getCurrentUserName());
     }
   }
 

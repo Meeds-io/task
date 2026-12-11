@@ -33,10 +33,13 @@ import org.exoplatform.task.model.User;
 import org.exoplatform.task.rest.model.PaginatedTaskList;
 import org.exoplatform.task.rest.model.ViewState;
 import org.exoplatform.task.util.CommentUtil;
+import org.exoplatform.task.util.UserUtil;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.MockitoJUnitRunner;
 
 import org.exoplatform.commons.exception.ObjectNotFoundException;
@@ -604,6 +607,7 @@ public class TestTaskRestService {
 
     when(projectService.getProject(project.getId())).thenReturn(project);
     when(taskService.getTask(1)).thenReturn(task);
+    when(labelService.getLabel(1)).thenReturn(label1);
 
     // When
     Response response = taskRestService.addTaskToLabel(label1, 1);
@@ -722,6 +726,7 @@ public class TestTaskRestService {
 
     when(projectService.getProject(project.getId())).thenReturn(project);
     when(taskService.getTask(1)).thenReturn(task);
+    when(labelService.getLabel(1)).thenReturn(label1);
 
     // When
     Response response = taskRestService.addTaskToLabel(label1, 1);
@@ -731,6 +736,7 @@ public class TestTaskRestService {
     LabelDto addedLabel = (LabelDto) response.getEntity();
     assertNotNull(addedLabel);
 
+    when(labelService.getLabel(1)).thenReturn(null);
     Response response1 = taskRestService.removeTaskFromLabel(1,1);
     assertEquals(Response.Status.NOT_FOUND.getStatusCode(), response1.getStatus());
 
@@ -1325,6 +1331,203 @@ public class TestTaskRestService {
     verify(labelService, never()).updateLabel(nullable(LabelDto.class));
   }
 
+  @Test
+  public void testAddTaskToLabelAttachesALabelOfTheTaskProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto project = projectManagedBy(1L, "root");
+    TaskDto task = taskInProject(7L, project);
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(projectService.getProject(1L)).thenReturn(project);
+    // The stored label's project, as LabelService#getLabel answers it: no managers
+    when(labelService.getLabel(5L)).thenReturn(labelOf(5L, "a", projectOfId(1L)));
+
+    Response response = taskRestService.addTaskToLabel(labelOf(5L, "a", project), 7L);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    verify(labelService).addTaskToLabel(task, 5L);
+  }
+
+  /**
+   * The user edits a task of project 1 and names a label stored in project 2,
+   * which the user cannot view. The body claims project 1: the stored label's
+   * project decides, and the answer is the one of a label that does not exist.
+   */
+  @Test
+  public void testAddTaskToLabelRefusesALabelOfAnotherProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto project = projectManagedBy(1L, "root");
+    TaskDto task = taskInProject(7L, project);
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(projectService.getProject(1L)).thenReturn(project);
+    when(labelService.getLabel(6L)).thenReturn(labelOf(6L, "b", projectOfId(2L)));
+
+    Response response = taskRestService.addTaskToLabel(labelOf(6L, "b", project), 7L);
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), response.getStatus());
+    assertNull(response.getEntity());
+    verify(labelService, never()).addTaskToLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
+  /**
+   * A label id no label has is refused as a label of another project is, for a
+   * positive and for a negative id alike.
+   */
+  @Test
+  public void testAddTaskToLabelRefusesALabelThatDoesNotExist() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto project = projectManagedBy(1L, "root");
+    TaskDto task = taskInProject(7L, project);
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(projectService.getProject(1L)).thenReturn(project);
+
+    Response unknown = taskRestService.addTaskToLabel(labelOf(99L, "x", project), 7L);
+    Response negative = taskRestService.addTaskToLabel(labelOf(-1L, "x", project), 7L);
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), unknown.getStatus());
+    assertNull(unknown.getEntity());
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), negative.getStatus());
+    assertNull(negative.getEntity());
+    verify(labelService, never()).addTaskToLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
+  @Test
+  public void testAddTaskToLabelRefusesALabelOfNoProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto project = projectManagedBy(1L, "root");
+    TaskDto task = taskInProject(7L, project);
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(projectService.getProject(1L)).thenReturn(project);
+    when(labelService.getLabel(8L)).thenReturn(labelOf(8L, "personal", null));
+
+    Response response = taskRestService.addTaskToLabel(labelOf(8L, "personal", project), 7L);
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), response.getStatus());
+    assertNull(response.getEntity());
+    verify(labelService, never()).addTaskToLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
+  /**
+   * A label typed in the task drawer has no id: it is created in the task's own
+   * project, whatever project the body names, and attached to the task. No
+   * stored label is looked up, as none exists yet.
+   */
+  @Test
+  public void testAddTaskToLabelCreatesATypedLabelInTheTaskProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    ProjectDto project = projectManagedBy(1L, "root");
+    TaskDto task = taskInProject(7L, project);
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(projectService.getProject(1L)).thenReturn(project);
+    when(labelService.createLabel(any(LabelDto.class))).thenReturn(labelOf(11L, "typed", projectOfId(1L)));
+
+    Response response = taskRestService.addTaskToLabel(labelOf(0L, "typed", projectManagedBy(2L, "root")), 7L);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    ArgumentCaptor<LabelDto> created = ArgumentCaptor.forClass(LabelDto.class);
+    verify(labelService).createLabel(created.capture());
+    assertEquals(1L, created.getValue().getProject().getId());
+    assertEquals("root", created.getValue().getUsername());
+    verify(labelService).addTaskToLabel(task, 11L);
+    verify(labelService, never()).getLabel(anyLong());
+  }
+
+  @Test
+  public void testRemoveTaskFromLabelDetachesALabelOfTheTaskProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto task = taskInProject(7L, projectManagedBy(1L, "root"));
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(labelService.getLabel(5L)).thenReturn(labelOf(5L, "a", projectOfId(1L)));
+
+    Response response = taskRestService.removeTaskFromLabel(5L, 7L);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    verify(labelService).removeTaskFromLabel(task, 5L);
+  }
+
+  /**
+   * The user edits a task of project 1 and names a label stored in project 2:
+   * the stored label's project decides, and the answer is the one of a label
+   * that does not exist, as when adding a label.
+   */
+  @Test
+  public void testRemoveTaskFromLabelRefusesALabelOfAnotherProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto task = taskInProject(7L, projectManagedBy(1L, "root"));
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(labelService.getLabel(6L)).thenReturn(labelOf(6L, "b", projectOfId(2L)));
+
+    Response response = taskRestService.removeTaskFromLabel(6L, 7L);
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), response.getStatus());
+    assertNull(response.getEntity());
+    verify(labelService, never()).removeTaskFromLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
+  @Test
+  public void testRemoveTaskFromLabelRefusesALabelThatDoesNotExistOrOfNoProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto task = taskInProject(7L, projectManagedBy(1L, "root"));
+    when(taskService.getTask(7L)).thenReturn(task);
+    when(labelService.getLabel(8L)).thenReturn(labelOf(8L, "personal", null));
+
+    Response unknown = taskRestService.removeTaskFromLabel(99L, 7L);
+    Response noProject = taskRestService.removeTaskFromLabel(8L, 7L);
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), unknown.getStatus());
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), noProject.getStatus());
+    verify(labelService, never()).removeTaskFromLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
+  /**
+   * A task in no project has no project labels: any label is answered as one
+   * that does not exist, as when adding a label to such a task.
+   */
+  @Test
+  public void testRemoveTaskFromLabelRefusesAnyLabelOfATaskInNoProject() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("root")));
+    TaskDto task = new TaskDto();
+    task.setId(7L);
+    task.setAssignee("root");
+    when(taskService.getTask(7L)).thenReturn(task);
+    lenient().when(labelService.getLabel(5L)).thenReturn(labelOf(5L, "a", projectOfId(1L)));
+
+    Response response = taskRestService.removeTaskFromLabel(5L, 7L);
+
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), response.getStatus());
+    verify(labelService, never()).removeTaskFromLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
+  /**
+   * A user who may not edit the task gets 403 before any label is read, so the
+   * answer is the same for a label that exists and for one that does not.
+   */
+  @Test
+  public void testRemoveTaskFromLabelChecksTheEditRightBeforeReadingTheLabel() throws Exception {
+    TaskRestService taskRestService = newTaskRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("mary")));
+    TaskDto task = taskInProject(7L, projectManagedBy(1L, "root"));
+    when(taskService.getTask(7L)).thenReturn(task);
+
+    Response response;
+    try (MockedStatic<UserUtil> userUtil = mockStatic(UserUtil.class)) {
+      userUtil.when(() -> UserUtil.isPlatformAdmin(any())).thenReturn(false);
+      response = taskRestService.removeTaskFromLabel(5L, 7L);
+    }
+
+    assertEquals(Response.Status.FORBIDDEN.getStatusCode(), response.getStatus());
+    verify(labelService, never()).getLabel(anyLong());
+    verify(labelService, never()).removeTaskFromLabel(nullable(TaskDto.class), nullable(Long.class));
+  }
+
   private TaskRestService newTaskRestService() {
     return new TaskRestService(taskService,
                                commentService,
@@ -1335,6 +1538,25 @@ public class TestTaskRestService {
                                labelService,
                                favoriteService,
                                identityManager);
+  }
+
+  private TaskDto taskInProject(long id, ProjectDto project) {
+    StatusDto status = new StatusDto();
+    status.setId(1L);
+    status.setName("status 1");
+    status.setProject(project);
+    TaskDto task = new TaskDto();
+    task.setId(id);
+    task.setCreatedBy("root");
+    task.setAssignee("root");
+    task.setStatus(status);
+    return task;
+  }
+
+  private ProjectDto projectOfId(long id) {
+    ProjectDto project = new ProjectDto();
+    project.setId(id);
+    return project;
   }
 
   private ProjectDto projectManagedBy(long id, String manager) {
