@@ -60,6 +60,7 @@
       <v-chip
         v-if="task.labels && task.labels.length == 1"
         :color="task.labels[0].color"
+        :class="task.labels[0].color && 'coloredTaskLabel'"
         :title="task.labels[0].name"
         class="mx-1 font-weight-bold"
         label

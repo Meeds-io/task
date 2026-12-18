@@ -34,6 +34,7 @@
           class="pr-1 font-weight-bold"
           label
           :color="`${item.color} lighten-3`"
+          :class="item.color && 'coloredTaskLabel'"
           :outlined="!item.color"
           primary
           small>

@@ -39,6 +39,7 @@
             <v-chip
               v-if="labels == 1"
               :color="labelColor"
+              :class="labelColor && 'coloredTaskLabel'"
               :title="labelName"
               class="mx-1"
               label
