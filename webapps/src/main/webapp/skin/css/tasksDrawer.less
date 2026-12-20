@@ -495,3 +495,23 @@
   }
 }
 
+
+// A label's colour is the same in both modes: in dark, the theme's light text is unreadable on a light one, which keeps
+// the skin's dark text, as in light. The dark ones keep the light text: navy blue, and purple and brown unless
+// lightened. Outranks Vuetify's .VuetifyApp .theme--light.v-chip and .theme--light.v-icon
+.colored-task-label-dark-text() {
+  .coloredTaskLabel.v-chip:not(.navy_blue):not(.purple):not(.brown),
+  .coloredTaskLabel.v-chip.lighten-3:not(.navy_blue) {
+    &, .v-icon {
+      color: @textColorDefault;
+    }
+  }
+}
+:root[data-display-mode="dark"] {
+  .colored-task-label-dark-text();
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-display-mode="auto"] {
+    .colored-task-label-dark-text();
+  }
+}
