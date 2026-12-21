@@ -81,17 +81,19 @@ public class TaskCollectionModel {
   private Integer projectCount;
 
   /**
-   * In list_assigned_tasks, how many of the tasks counted by {@code count}
-   * are assigned to the user, those the user is also a coworker of included.
+   * In list_assigned_tasks, how many of the tasks of both relations are
+   * assigned to the user, those the user is also a coworker of included,
+   * whatever {@code relation} restricts the list to.
    */
   @JsonProperty("assigned_count")
   @JsonInclude(Include.NON_NULL)
   private Long    assignedCount;
 
   /**
-   * In list_assigned_tasks, how many of the tasks counted by {@code count}
-   * the user is a coworker of without being their assignee: with
-   * {@code assigned_count}, it makes {@code count}.
+   * In list_assigned_tasks, how many of the tasks of both relations the user
+   * is a coworker of without being their assignee, whatever {@code relation}
+   * restricts the list to: with {@code assigned_count}, it makes the count of
+   * both relations, which is {@code count} when no relation is given.
    */
   @JsonProperty("coworker_count")
   @JsonInclude(Include.NON_NULL)
