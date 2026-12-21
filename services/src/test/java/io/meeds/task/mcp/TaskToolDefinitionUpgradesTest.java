@@ -54,7 +54,7 @@ public class TaskToolDefinitionUpgradesTest {
 
   /** How many earlier definitions of each changed tool the history of every ref holds. */
   private static final Map<String, Integer> EARLIER_DEFINITIONS      = Map.ofEntries(Map.entry("list_tasks", 39),
-                                                                            Map.entry("list_assigned_tasks", 15),
+                                                                            Map.entry("list_assigned_tasks", 16),
                                                                             Map.entry("list_projects", 7),
                                                                             Map.entry("list_project_activity_since", 1),
                                                                             Map.entry("search_tasks", 4),

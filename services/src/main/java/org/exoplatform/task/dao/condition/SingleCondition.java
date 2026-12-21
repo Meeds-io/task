@@ -21,6 +21,8 @@ package org.exoplatform.task.dao.condition;
 public class SingleCondition<T> extends Condition implements Cloneable {
 
   public static final String EQ = "eq";
+  /** The field differs from the value; a null field never matches it. */
+  public static final String NOT_EQ = "not_eq";
   public static final String LT = "lt";
   public static final String GT = "gt";
   public static final String LTE = "lte";

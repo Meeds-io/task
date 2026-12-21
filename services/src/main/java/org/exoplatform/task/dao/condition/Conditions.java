@@ -59,6 +59,18 @@ public class Conditions {
   public static <T> SingleCondition<T> eq(String fieldName, T value) {
     return new SingleCondition<T>(SingleCondition.EQ, fieldName, value);
   }
+  /**
+   * @param fieldName the field
+   * @param value the value the field differs from
+   * @param <T> the value's type
+   * @return the condition that the field differs from the value; as in SQL,
+   *         a null field matches neither this condition nor {@link #eq}, so
+   *         a caller that wants it adds {@link #isNull} in an
+   *         {@link #or(Condition...)}
+   */
+  public static <T> SingleCondition<T> notEq(String fieldName, T value) {
+    return new SingleCondition<T>(SingleCondition.NOT_EQ, fieldName, value);
+  }
   public static <T> SingleCondition<T> like(String fieldName, T value) {
     return new SingleCondition<T>(SingleCondition.LIKE, fieldName, value);
   }

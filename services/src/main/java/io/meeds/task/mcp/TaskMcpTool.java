@@ -253,6 +253,9 @@ public class TaskMcpTool implements McpToolPlugin {
                                                                       + "markup, or pass keep_formatting false only when the user "
                                                                       + "asked for plain text";
 
+  private static final String           MSG_RELATION                    =
+                                                               "Parameter 'relation' is 'assignee' or 'coworker', not '%s'";
+
   private static final String           MSG_DESCRIPTION_FORMAT          =
                                                                "Parameter 'description_format' is 'text' or 'html', not '%s'";
 
@@ -878,7 +881,12 @@ public class TaskMcpTool implements McpToolPlugin {
    * the user is a coworker of it, {@value #RELATION_COWORKER} otherwise; the
    * count is split the same way, the tasks assigned to the user counted by
    * the same query restricted to them, the others being those the user is a
-   * coworker of only (EXO-94361). Each task comes
+   * coworker of only (EXO-94361). With {@code relation}
+   * {@value #RELATION_ASSIGNEE}, only the tasks assigned to the user; with
+   * {@value #RELATION_COWORKER}, only those the user is a coworker of without
+   * being their assignee, the tasks with no assignee included; the count
+   * then counts those tasks, while the split counts the tasks of both
+   * relations, whatever {@code relation} says (EXO-97985). Each task comes
    * as a list item, without its description or coworkers, which
    * {@link #getTaskById(Long, String)} returns; with {@code includeDescription}, with
    * its description as cut plain text.
@@ -896,6 +904,8 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param dueTo the last day or instant of the due range, blank for no upper
    *          bound
    * @param priority the priority of the tasks listed, null for any
+   * @param relation {@value #RELATION_ASSIGNEE} or
+   *          {@value #RELATION_COWORKER}, null or blank for both
    * @return the tasks, with their count, split between those assigned to the
    *         user and those the user is a coworker of only, and whether more
    *         remain
@@ -908,7 +918,8 @@ public class TaskMcpTool implements McpToolPlugin {
                                                Boolean includeDescription,
                                                String dueFrom,
                                                String dueTo,
-                                               Priority priority) {
+                                               Priority priority,
+                                               String relation) {
     ZoneId zone = getCurrentUserZone();
     int usedOffset = getOffset(offset);
     int usedLimit = getLimit(limit);
@@ -916,6 +927,7 @@ public class TaskMcpTool implements McpToolPlugin {
     Date completedSinceDate = parseSince(completedSince, ARG_COMPLETED_SINCE, zone);
     Date since = changedSinceDate == null ? completedSinceDate : changedSinceDate;
     checkNotOverdueAndCompleted(overdueOnly, completedSinceDate);
+    String usedRelation = getRelation(relation);
     Date dueFromDate = parseSince(dueFrom, ARG_DUE_FROM, zone);
     // a due range narrows what the other filters select: alone, the open tasks due in it
     boolean filtered = Boolean.TRUE.equals(overdueOnly) || since != null;
@@ -927,24 +939,68 @@ public class TaskMcpTool implements McpToolPlugin {
                                                                                  !filtered));
     setDueRange(taskQuery, dueFromDate, dueTo, zone);
     taskQuery.setShownPriority(priority);
-    List<TaskDto> tasks;
     if (Boolean.TRUE.equals(overdueOnly)) {
       setOverdueOnly(taskQuery, zone);
-      tasks = findOverdueTasks(taskQuery, usedOffset, usedLimit);
-    } else {
-      tasks = taskService.findLastUpdatedTasks(taskQuery, usedOffset, usedLimit);
     }
     String username = getCurrentUserName();
+    TaskQuery listedQuery = getRelationQuery(taskQuery, usedRelation, username);
+    List<TaskDto> tasks;
+    if (Boolean.TRUE.equals(overdueOnly)) {
+      tasks = findOverdueTasks(listedQuery, usedOffset, usedLimit);
+    } else {
+      tasks = taskService.findLastUpdatedTasks(listedQuery, usedOffset, usedLimit);
+    }
     List<TaskListItemModel> items = toTaskListItems(tasks, since, zone, Boolean.TRUE.equals(includeDescription));
     for (int i = 0; i < items.size(); i++) {
       items.get(i).setRelation(username.equals(tasks.get(i).getAssignee()) ? RELATION_ASSIGNEE : RELATION_COWORKER);
     }
-    long count = countTasks(taskQuery);
+    long bothCount = countTasks(taskQuery);
     long assignedCount = countAssignedTasks(taskQuery, username);
+    long count = listedQuery == taskQuery ? bothCount : countTasks(listedQuery);
     TaskCollectionModel collection = toTaskCollection(items, usedOffset, usedLimit, count);
     collection.setAssignedCount(assignedCount);
-    collection.setCoworkerCount(count - assignedCount);
+    collection.setCoworkerCount(bothCount - assignedCount);
     return collection;
+  }
+
+  /**
+   * @param relation the relation a caller asked, possibly null, blank or of
+   *          any case
+   * @return {@value #RELATION_ASSIGNEE} or {@value #RELATION_COWORKER}, or
+   *         null for both
+   * @throws IllegalArgumentException when the relation is neither
+   */
+  private String getRelation(String relation) {
+    if (StringUtils.isBlank(relation)) {
+      return null;
+    }
+    String used = relation.trim().toLowerCase(Locale.ROOT);
+    if (!RELATION_ASSIGNEE.equals(used) && !RELATION_COWORKER.equals(used)) {
+      throw new IllegalArgumentException(MSG_RELATION.formatted(relation));
+    }
+    return used;
+  }
+
+  /**
+   * @param taskQuery the query of the tasks assigned to the user or of which
+   *          the user is a coworker, with its filters
+   * @param relation {@value #RELATION_ASSIGNEE}, {@value #RELATION_COWORKER}
+   *          or null for both
+   * @param username the user
+   * @return the query itself for both relations, else a clone of it
+   *         restricted to the relation, the query left unchanged
+   */
+  private TaskQuery getRelationQuery(TaskQuery taskQuery, String relation, String username) {
+    if (relation == null) {
+      return taskQuery;
+    }
+    TaskQuery relationQuery = taskQuery.clone();
+    if (RELATION_ASSIGNEE.equals(relation)) {
+      relationQuery.setAssignee(List.of(username));
+    } else {
+      relationQuery.setCoworkerNotAssignee(username);
+    }
+    return relationQuery;
   }
 
   /**
