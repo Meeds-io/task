@@ -54,7 +54,7 @@
           v-if="item === Object(item)"
           v-bind="attrs"
           :color="`${item.color} lighten-3`"
-          :class="item.color && 'coloredTaskLabel'"
+          :class="[attrs.class, item.color && 'coloredTaskLabel']"
           :input-value="selected"
           class="pe-1 font-weight-bold"
           label
