@@ -266,6 +266,8 @@ public abstract class CommonJPADAO<E, K extends Serializable> extends GenericDAO
 
     if (SingleCondition.EQ.equals(condition.getType())) {
       return cb.equal(path, value);
+    } else if (SingleCondition.NOT_EQ.equals(type)) {
+      return cb.notEqual(path, value);
     } else if (SingleCondition.LT.equals(condition.getType())) {
       return cb.lessThan((Path<Comparable>) path, (Comparable) value);
     } else if (SingleCondition.GT.equals(condition.getType())) {
