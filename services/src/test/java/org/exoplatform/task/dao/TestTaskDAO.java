@@ -404,6 +404,54 @@ public class TestTaskDAO extends AbstractTest {
     Assert.assertEquals(3, tDAO.findTasks(query).getSize());
   }
 
+  /**
+   * The tasks list_assigned_tasks lists with relation coworker: among the
+   * tasks the user is assignee or coworker of, those the user is a coworker
+   * of without being their assignee, a task with no assignee included, each
+   * listed and counted once; a task the user is both assignee and coworker
+   * of, one assigned to the user alone and one the user is not on are left
+   * out (EXO-97985). Mutants: the null assignee branch dropped, so the
+   * unassigned task goes; not_eq read as eq, so only the task of both
+   * relations stays; the coworker condition dropped, so the condition
+   * alone selects the task the user is not on and the unassigned one too.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void testCoworkerNotAssigneeSelectsTheTasksTheUserOnlyHelpsOn() throws Exception {
+    Task assigned = newTaskInstance("assigned", "", "root");
+    tDAO.create(assigned);
+    Task both = newTaskInstance("both", "", "root");
+    both.setCoworker(new HashSet<>(Set.of("root", "mary")));
+    tDAO.create(both);
+    Task unassigned = newTaskInstance("unassigned", "", null);
+    unassigned.setCoworker(new HashSet<>(Set.of("root", "mary")));
+    tDAO.create(unassigned);
+    Task ofJohn = newTaskInstance("ofJohn", "", "john");
+    ofJohn.setCoworker(new HashSet<>(Set.of("root")));
+    tDAO.create(ofJohn);
+    Task other = newTaskInstance("other", "", "john");
+    other.setCoworker(new HashSet<>(Set.of("mary")));
+    tDAO.create(other);
+    Task loose = newTaskInstance("loose", "", null);
+    tDAO.create(loose);
+
+    TaskQuery query = new TaskQuery();
+    query.setAssigneeOrCoworker(List.of("root"));
+    query.setCoworkerNotAssignee("root");
+
+    ListAccess<Task> coworked = tDAO.findTasks(query);
+    Assert.assertEquals(2, coworked.getSize());
+    Assert.assertEquals(Set.of(unassigned.getId(), ofJohn.getId()),
+                        Arrays.stream(coworked.load(0, -1)).map(Task::getId).collect(Collectors.toSet()));
+    Assert.assertEquals(2L, taskService.countTasks(query));
+
+    TaskQuery alone = new TaskQuery();
+    alone.setCoworkerNotAssignee("root");
+    Assert.assertEquals(Set.of(unassigned.getId(), ofJohn.getId()),
+                        Arrays.stream(tDAO.findTasks(alone).load(0, -1)).map(Task::getId).collect(Collectors.toSet()));
+  }
+
   @Test
   public void testFindTaskOrderByDueDate() throws Exception {
     Calendar calendar = Calendar.getInstance();

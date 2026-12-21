@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.intThat;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -47,6 +48,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.InputStream;
@@ -1939,7 +1941,7 @@ public class TaskMcpToolTest {
     when(taskService.findTasks(query.capture(), eq(0), eq(5))).thenReturn(Collections.singletonList(task));
     when(taskService.countTasks(any())).thenReturn(1);
 
-    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 5, true, null, null, null, null, null, null));
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 5, true, null, null, null, null, null, null, null));
 
     assertEquals(Date.from(Instant.parse("2026-10-08T00:00:00+02:00")), findDueDateBefore(query.getValue()));
     assertTrue("only the tasks the user is assigned to or a coworker of", scopedToTheUser(query.getValue()));
@@ -1985,7 +1987,7 @@ public class TaskMcpToolTest {
                                                               && "assignee".equals(single.getField())) ? 2 : 3;
     });
 
-    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, null));
 
     assertEquals(List.of(TaskMcpTool.RELATION_ASSIGNEE, TaskMcpTool.RELATION_COWORKER, TaskMcpTool.RELATION_ASSIGNEE),
                  result.getTasks().stream().map(task -> ((TaskListItemModel) task).getRelation()).toList());
@@ -2000,7 +2002,7 @@ public class TaskMcpToolTest {
     assertEquals(1, json.path("coworker_count").asInt());
     assertEquals("coworker", json.path("tasks").path(1).path("relation").asString());
 
-    runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, true, null, null, null, null, null, null));
+    runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, true, null, null, null, null, null, null, null));
     verify(taskService, times(4)).countTasks(counted.capture());
     List<TaskQuery> overdueCounts = counted.getAllValues().subList(counted.getAllValues().size() - 2, counted.getAllValues().size());
     assertRestrictedToTheAssignee(overdue.getValue(), overdueCounts);
@@ -2060,6 +2062,107 @@ public class TaskMcpToolTest {
     SingleCondition<?> assignee = (SingleCondition<?>) assignedConditions.get(listedConditions.size());
     assertEquals("assignee", assignee.getField());
     assertEquals(List.of(USER), assignee.getValue());
+  }
+
+  /**
+   * relation on list_assigned_tasks lists, and counts in count, only the
+   * tasks assigned to the user (assignee) or only those the user is a
+   * coworker of without being their assignee (coworker), the value read
+   * whatever its case; assigned_count and coworker_count keep counting both
+   * relations; overdue_only lists the overdue tasks of that relation; a
+   * blank relation lists both; any other value is refused before any read
+   * (EXO-97985). Mutants: relation ignored; assignee and coworker swapped;
+   * the split counted on the restricted query, coworker_count or
+   * assigned_count; the restriction added to the
+   * query the split counts; an unknown relation read as both.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listAssignedTasksWithARelationListsAndCountsOnlyThatRelation() throws Exception { // NOSONAR
+    TaskDto assigned = mockTask();
+    when(assigned.getAssignee()).thenReturn(USER);
+    TaskDto coworked = mockTask();
+    when(coworked.getAssignee()).thenReturn("mary");
+    ArgumentCaptor<TaskQuery> listed = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.findLastUpdatedTasks(listed.capture(), eq(0), eq(10))).thenAnswer(invocation -> switch (relationOf(invocation.getArgument(0))) {
+    case "assignee" -> List.of(assigned);
+    case "coworker" -> List.of(coworked);
+    default -> List.of(assigned, coworked);
+    });
+    ArgumentCaptor<TaskQuery> overdue = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.findTasks(overdue.capture(), eq(0), eq(10))).thenReturn(List.of(coworked));
+    // 7 tasks of both relations, 4 assigned to the user, 3 the user only helps on
+    when(taskService.countTasks(any())).thenAnswer(invocation -> switch (relationOf(invocation.getArgument(0))) {
+    case "assignee" -> 4;
+    case "coworker" -> 3;
+    case "none" -> 0;
+    default -> 7;
+    });
+
+    TaskCollectionModel ofAssignee = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, "assignee"));
+    assertEquals("assignee", relationOf(listed.getValue()));
+    assertEquals(List.of(TaskMcpTool.RELATION_ASSIGNEE),
+                 ofAssignee.getTasks().stream().map(task -> ((TaskListItemModel) task).getRelation()).toList());
+    assertEquals(4L, ofAssignee.getCount());
+    assertEquals(Long.valueOf(4), ofAssignee.getAssignedCount());
+    assertEquals(Long.valueOf(3), ofAssignee.getCoworkerCount());
+
+    TaskCollectionModel ofCoworker = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, " Coworker "));
+    assertEquals("coworker", relationOf(listed.getValue()));
+    assertEquals(List.of(TaskMcpTool.RELATION_COWORKER),
+                 ofCoworker.getTasks().stream().map(task -> ((TaskListItemModel) task).getRelation()).toList());
+    assertEquals(3L, ofCoworker.getCount());
+    assertEquals(Long.valueOf(4), ofCoworker.getAssignedCount());
+    assertEquals(Long.valueOf(3), ofCoworker.getCoworkerCount());
+
+    TaskCollectionModel ofOverdue = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, true, null, null, null, null, null, null, "coworker"));
+    assertEquals("coworker", relationOf(overdue.getValue()));
+    assertNotNull(findDueDateBefore(overdue.getValue()));
+    assertEquals(3L, ofOverdue.getCount());
+    assertEquals(Long.valueOf(4), ofOverdue.getAssignedCount());
+    assertEquals(Long.valueOf(3), ofOverdue.getCoworkerCount());
+
+    TaskCollectionModel ofBoth = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, " "));
+    assertEquals("both", relationOf(listed.getValue()));
+    assertEquals(2, ofBoth.getTasks().size());
+    assertEquals(7L, ofBoth.getCount());
+    assertEquals(Long.valueOf(4), ofBoth.getAssignedCount());
+    assertEquals(Long.valueOf(3), ofBoth.getCoworkerCount());
+
+    clearInvocations(taskService);
+    IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                                                    () -> tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, "watcher"));
+    assertEquals("Parameter 'relation' is 'assignee' or 'coworker', not 'watcher'", refused.getMessage());
+    verifyNoInteractions(taskService);
+  }
+
+  /**
+   * @param query a list_assigned_tasks query
+   * @return "assignee" when one of its conditions restricts it to the user
+   *         as assignee, "coworker" when one restricts it to the tasks the
+   *         user is a coworker of and either has no assignee or another
+   *         one, "none" when both restrictions apply, which no task meets,
+   *         "both" otherwise
+   */
+  private static String relationOf(TaskQuery query) {
+    List<Condition> conditions = ((AggregateCondition) query.getCondition()).getConditions();
+    boolean assigneeOnly = conditions.stream()
+                                     .anyMatch(c -> c instanceof SingleCondition<?> single && "assignee".equals(single.getField())
+                                         && List.of(USER).equals(single.getValue()));
+    boolean coworkerOnly = conditions.stream()
+                                     .anyMatch(c -> c instanceof AggregateCondition and && AggregateCondition.AND.equals(and.getType())
+                                         && and.getConditions().size() == 2
+                                         && and.getConditions().get(0) instanceof SingleCondition<?> coworker
+                                         && "coworker".equals(coworker.getField()) && List.of(USER).equals(coworker.getValue())
+                                         && and.getConditions().get(1) instanceof AggregateCondition or
+                                         && AggregateCondition.OR.equals(or.getType())
+                                         && or.getConditions().stream().map(TaskMcpToolTest::describe).toList().equals(List.of(
+                                             describe(Conditions.isNull("assignee")), describe(Conditions.notEq("assignee", USER)))));
+    if (assigneeOnly && coworkerOnly) {
+      return "none";
+    }
+    return assigneeOnly ? "assignee" : coworkerOnly ? "coworker" : "both";
   }
 
   /**
@@ -2187,7 +2290,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(5))).thenReturn(List.of(task));
     when(taskService.countTasks(any())).thenReturn(1);
 
-    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 5, null, "2026-10-01", null, null, null, null, null));
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 5, null, "2026-10-01", null, null, null, null, null, null));
 
     assertTrue("only the tasks the user is assigned to or a coworker of", scopedToTheUser(query.getValue()));
     assertChangedSince(query.getValue(), Date.from(Instant.parse("2026-09-30T22:00:00Z")));
@@ -2309,7 +2412,7 @@ public class TaskMcpToolTest {
   public void overdueOnlyAndCompletedSinceAreRefusedTogether() throws Exception { // NOSONAR
     assertThrows(IllegalArgumentException.class,
                  () -> tool.listTasks(null, null, false, true, null, null, null, null, "2026-10-01", null, null, null, null, null, null, null, null, null, null, null, null, null));
-    assertThrows(IllegalArgumentException.class, () -> tool.listAssignedTasks(null, 5, true, null, "2026-10-01", null, null, null, null));
+    assertThrows(IllegalArgumentException.class, () -> tool.listAssignedTasks(null, 5, true, null, "2026-10-01", null, null, null, null, null));
     verify(taskService, never()).findTasks(any(), anyInt(), anyInt());
   }
 
@@ -2483,7 +2586,7 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findTasks(query.capture(), eq(0), eq(5))).thenReturn(Collections.emptyList());
 
-    skippingTool.listAssignedTasks(null, 5, true, null, null, null, null, null, null);
+    skippingTool.listAssignedTasks(null, 5, true, null, null, null, null, null, null, null);
 
     assertEquals(Date.from(Instant.parse("2018-11-04T03:00:00Z")), findDueDateBefore(query.getValue()));
     assertEquals(1, ZonedDateTime.ofInstant(findDueDateBefore(query.getValue()).toInstant(), saoPaulo).getHour());
@@ -2504,7 +2607,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(5))).thenReturn(Collections.singletonList(task));
     when(taskService.countTasks(any())).thenReturn(1);
 
-    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 5, null, null, null, null, null, null, null));
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 5, null, null, null, null, null, null, null, null));
 
     assertTrue("only the tasks the user is assigned to or a coworker of", scopedToTheUser(query.getValue()));
     assertTrue("only the open tasks", selectsOpenTasksOnly(query.getValue()));
@@ -4115,7 +4218,7 @@ public class TaskMcpToolTest {
       TaskModel fullTask = (TaskModel) tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)
                                            .getTasks()
                                            .get(0);
-      TaskListItemModel assigned = (TaskListItemModel) tool.listAssignedTasks(null, null, null, null, null, null, null, null, null).getTasks().get(0);
+      TaskListItemModel assigned = (TaskListItemModel) tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, null).getTasks().get(0);
 
       assertEquals("2026-10-12T08:30:00Z", item.getCreatedDate());
       assertEquals(fullTask.getCreatedDate(), item.getCreatedDate());
@@ -4171,7 +4274,7 @@ public class TaskMcpToolTest {
     for (Boolean includeDescription : new Boolean[] { null, false }) {
       TaskListItemModel listed = (TaskListItemModel) runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, includeDescription, null, null, null, null, null, null, null, null, null, null)).getTasks()
                                                                                                                                                                                       .get(0);
-      TaskListItemModel assigned = (TaskListItemModel) runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, includeDescription, null, null, null)).getTasks()
+      TaskListItemModel assigned = (TaskListItemModel) runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, includeDescription, null, null, null, null)).getTasks()
                                                                                                                                                                   .get(0);
 
       assertEquals(DEFAULT_ITEM_KEYS, fieldNames(JSON.readTree(JSON.writeValueAsString(listed))));
@@ -4213,7 +4316,7 @@ public class TaskMcpToolTest {
     when(taskService.countTasks(any())).thenReturn(2);
 
     List<?> listed = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null, null)).getTasks();
-    List<?> assigned = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, true, null, null, null)).getTasks();
+    List<?> assigned = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, true, null, null, null, null)).getTasks();
 
     for (List<?> items : List.of(listed, assigned)) {
       JsonNode shortItem = JSON.readTree(JSON.writeValueAsString(items.get(0)));
@@ -4250,7 +4353,7 @@ public class TaskMcpToolTest {
     verify(taskService).findLastUpdatedTasks(any(), eq(0), eq(100));
     assertEquals(100, tasks.getUsedLimit());
 
-    runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 101, null, null, null, null, null, null, null));
+    runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 101, null, null, null, null, null, null, null, null));
     verify(taskService, times(2)).findLastUpdatedTasks(any(), eq(0), eq(100));
 
     ProjectCollectionModel projects = runWithDateFormatMockResult(() -> tool.listProjects(null, null, 101, null, null));
@@ -4321,11 +4424,11 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
     when(taskService.findTasks(any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
 
-    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(20, 10, null, null, null, null, null, null, null));
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(20, 10, null, null, null, null, null, null, null, null));
     verify(taskService).findLastUpdatedTasks(any(), eq(20), eq(10));
     assertEquals(20, result.getUsedOffset());
 
-    runWithDateFormatMockResult(() -> tool.listAssignedTasks(30, 10, true, null, null, null, null, null, null));
+    runWithDateFormatMockResult(() -> tool.listAssignedTasks(30, 10, true, null, null, null, null, null, null, null));
     verify(taskService).findTasks(any(), eq(30), eq(10));
   }
 
@@ -5784,7 +5887,7 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listAssignedTasks(null, null, null, null, null, null, null, null, Priority.NONE);
+    tool.listAssignedTasks(null, null, null, null, null, null, null, null, Priority.NONE, null);
 
     TaskQuery none = query.getValue();
     assertTrue(scopedToTheUser(none));
@@ -5797,7 +5900,7 @@ public class TaskMcpToolTest {
                                     && SingleCondition.IS_NULL.equals(isNull.getType()) && "priority".equals(isNull.getField())));
     verify(taskService).countTasks(none);
 
-    tool.listAssignedTasks(null, null, null, null, null, null, null, null, null);
+    tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, null);
     assertFalse(hasPriorityCondition(query.getValue()));
   }
 
@@ -6755,8 +6858,8 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listAssignedTasks(null, null, null, null, null, null, "2026-11-09", "2026-11-15", null);
-    tool.listAssignedTasks(null, null, null, null, null, null, null, null, null);
+    tool.listAssignedTasks(null, null, null, null, null, null, "2026-11-09", "2026-11-15", null, null);
+    tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, null);
 
     TaskQuery ranged = query.getAllValues().get(0);
     List<Condition> conjunction = conjunction(ranged);

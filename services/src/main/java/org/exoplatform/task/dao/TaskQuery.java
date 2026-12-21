@@ -165,6 +165,20 @@ public class TaskQuery extends Query implements Cloneable {
     this.assignee = assignee;
   }
 
+  /**
+   * Selects the tasks the user is a coworker of without being their
+   * assignee: those assigned to someone else and those with no assignee.
+   * The tasks the user is both assignee and coworker of are left out.
+   *
+   * @param username the user, null for no condition
+   */
+  public void setCoworkerNotAssignee(String username) {
+    if (username != null) {
+      this.add(Conditions.and(in(TASK_COWORKER, Collections.singletonList(username)),
+                              Conditions.or(isNull(TASK_ASSIGNEE), notEq(TASK_ASSIGNEE, username))));
+    }
+  }
+
   public void setKeyword(String keyword) {
     if (keyword == null || keyword.trim().isEmpty()) return;
 
