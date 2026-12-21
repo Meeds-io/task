@@ -495,3 +495,9 @@
   }
 }
 
+
+// A label's colour is the same in both modes, so a light one takes the skin's default dark text in dark, as the white
+// menus do. The dark ones keep the page's light text: navy blue, and purple, brown and pink (Vuetify's #E91E63) unless
+// lightened
+.skin-dark-light-surface(~".coloredTaskLabel.v-chip:not(.navy_blue):not(.purple):not(.brown):not(.pink)");
+.skin-dark-light-surface(~".coloredTaskLabel.v-chip.lighten-3:not(.navy_blue)");
