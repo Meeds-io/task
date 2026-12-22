@@ -421,9 +421,11 @@ public class TaskToolDefinitionUpgradesTest {
       }
     }
 
+    assertTrue(description, description.contains("count is the total. For the user's tasks, call with limit=100. When count is above the tasks returned"));
+    assertTrue(description, description.contains("(overdue (open tasks only), this_week, next_week, later, none; "));
     assertTrue(description, description.contains("the answer adds overview: the tasks selected counted by due period"));
     assertTrue(description, description.contains("Then read no more pages: answer from count, assigned_count, coworker_count and overview"));
-    assertTrue(description, description.contains("Only when the user asks for every task, call with limit=100, then again with offset=next_offset at most twice "
+    assertTrue(description, description.contains("Only when the user asks for every task, call again with limit=100 and offset=next_offset, at most twice "
         + "(300 tasks in all), then say how many remain and offer to narrow down."));
     assertTrue(description, description.contains("name the most urgent among the tasks returned (or call once with overdue_only and limit 10), "
         + "and offer to narrow down by overdue_only, due_from and due_to, priority or relation."));
