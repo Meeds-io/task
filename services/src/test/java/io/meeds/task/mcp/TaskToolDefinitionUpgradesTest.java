@@ -54,7 +54,7 @@ public class TaskToolDefinitionUpgradesTest {
 
   /** How many earlier definitions of each changed tool the history of every ref holds. */
   private static final Map<String, Integer> EARLIER_DEFINITIONS      = Map.ofEntries(Map.entry("list_tasks", 39),
-                                                                            Map.entry("list_assigned_tasks", 16),
+                                                                            Map.entry("list_assigned_tasks", 17),
                                                                             Map.entry("list_projects", 7),
                                                                             Map.entry("list_project_activity_since", 1),
                                                                             Map.entry("search_tasks", 4),
@@ -95,6 +95,14 @@ public class TaskToolDefinitionUpgradesTest {
   private static final Map<String, String>  DEFINITIONS_BEFORE_95690_LABELS =
                                                                     Map.of("list_project_statuses",
                                                                            "7feaab0ce1eddb89eb39bf1de4aeadd0cdd45ae8253b1b4403fa946e4768c7e7");
+
+  /**
+   * The definition of list_assigned_tasks EXO-97985 shipped, which told to
+   * read every page, before the overview (EXO-98009).
+   */
+  private static final Map<String, String>  DEFINITIONS_BEFORE_98009 =
+                                                                    Map.of("list_assigned_tasks",
+                                                                           "ce32ed39f661cec6f57dca2467e8a33e239b93174a2a0ec1b961c9829b1e3f84");
 
   /**
    * The definitions feature/rtd shipped before EXO-94250, which the
@@ -299,7 +307,8 @@ public class TaskToolDefinitionUpgradesTest {
                                                 DEFINITIONS_BEFORE_CONTENT_LINKS,
                                                 DEFINITIONS_BEFORE_95105,
                                                 DEFINITIONS_BEFORE_95690,
-                                                DEFINITIONS_BEFORE_95690_LABELS)) {
+                                                DEFINITIONS_BEFORE_95690_LABELS,
+                                                DEFINITIONS_BEFORE_98009)) {
         if (pinned.containsKey(name)) {
           assertTrue(name, digests.contains(pinned.get(name)));
         }
@@ -393,6 +402,34 @@ public class TaskToolDefinitionUpgradesTest {
     assertTrue(listing, listing.contains("each with its stored name and its label, the name the board shows the user: "
         + "a column has the name the user gave when its label or its name is that name, "
         + "and two columns may show the same label under different names"));
+  }
+
+  /**
+   * A list longer than a page is summed up, not read page by page
+   * (EXO-98009): the definition of list_assigned_tasks tells to answer from
+   * the overview, and to page only for a user who asks for every task, twice
+   * at most. Mutants: each clause dropped; the former paging rule put back.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aLongListIsSummedUpNotRead() throws Exception { // NOSONAR
+    String description = null;
+    for (JsonNode tool : read("ai-tool-definitions.json").path("tools")) {
+      if ("list_assigned_tasks".equals(tool.path("name").asString())) {
+        description = tool.path("description").asString();
+      }
+    }
+
+    assertTrue(description, description.contains("count is the total. For the user's tasks, call with limit=100. When count is above the tasks returned"));
+    assertTrue(description, description.contains("(overdue (open tasks only), this_week, next_week, later, none; "));
+    assertTrue(description, description.contains("the answer adds overview: the tasks selected counted by due period"));
+    assertTrue(description, description.contains("Then read no more pages: answer from count, assigned_count, coworker_count and overview"));
+    assertTrue(description, description.contains("Only when the user asks for every task, call again with limit=100 and offset=next_offset, at most twice "
+        + "(300 tasks in all), then say how many remain and offer to narrow down."));
+    assertTrue(description, description.contains("name the most urgent among the tasks returned (or call once with overdue_only and limit 10), "
+        + "and offer to narrow down by overdue_only, due_from and due_to, priority or relation."));
+    assertFalse(description, description.contains("While has_more"));
   }
 
   /**

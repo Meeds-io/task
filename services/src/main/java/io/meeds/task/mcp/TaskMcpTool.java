@@ -128,6 +128,8 @@ import io.meeds.task.mcp.util.TaskDescriptionText;
 import io.meeds.task.mcp.model.ProjectTaskCountModel;
 import io.meeds.task.mcp.model.StatusTaskCountModel;
 import io.meeds.task.mcp.model.TaskGroupCountModel;
+import io.meeds.task.mcp.model.TaskOverviewCountModel;
+import io.meeds.task.mcp.model.TaskOverviewModel;
 import io.meeds.task.mcp.model.TaskModel;
 import io.meeds.task.mcp.model.TaskSearchCollectionModel;
 import io.meeds.task.mcp.model.TaskSearchResultModel;
@@ -151,6 +153,9 @@ public class TaskMcpTool implements McpToolPlugin {
    * counts them all (EXO-94250).
    */
   public static final int               MAX_PROJECT_COUNTS              = 100;
+
+  /** The most boards the overview of the user's tasks lists (EXO-98009). */
+  public static final int               MAX_OVERVIEW_PROJECTS           = 5;
 
   /** The {@code group_by} of a list_tasks answer counted board by board. */
   public static final String            GROUP_BY_PROJECT                = "project";
@@ -334,6 +339,19 @@ public class TaskMcpTool implements McpToolPlugin {
 
   /** The most groups the summary of a listing grouped by assignee, status or label names. */
   private static final int              SUMMARY_GROUPS                  = 5;
+
+  /** The priorities the overview of the user's tasks counts, in its order (EXO-98009). */
+  private static final List<Priority>   OVERVIEW_PRIORITIES             = List.of(Priority.HIGH,
+                                                                                  Priority.NORMAL,
+                                                                                  Priority.LOW,
+                                                                                  Priority.NONE);
+
+  /** The order of the boards in the answers: the most tasks first, then by name, then by id. */
+  private static final Comparator<ProjectTaskCountDto> MOST_TASKS_FIRST = Comparator.comparingLong(ProjectTaskCountDto::getCount)
+                                                                                    .reversed()
+                                                                                    .thenComparing(ProjectTaskCountDto::getProjectName,
+                                                                                                   Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                                                                                    .thenComparingLong(ProjectTaskCountDto::getProjectId);
 
   private static final String           MSG_INVALID_GROUP_BY            = "group_by must be one of %s, not '%s'";
 
@@ -886,7 +904,9 @@ public class TaskMcpTool implements McpToolPlugin {
    * {@value #RELATION_COWORKER}, only those the user is a coworker of without
    * being their assignee, the tasks with no assignee included; the count
    * then counts those tasks, while the split counts the tasks of both
-   * relations, whatever {@code relation} says (EXO-97985). Each task comes
+   * relations, whatever {@code relation} says (EXO-97985). When the page does
+   * not hold every task counted, the answer sums them all up in an overview,
+   * so that no other page is read for it (EXO-98009). Each task comes
    * as a list item, without its description or coworkers, which
    * {@link #getTaskById(Long, String)} returns; with {@code includeDescription}, with
    * its description as cut plain text.
@@ -907,8 +927,9 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param relation {@value #RELATION_ASSIGNEE} or
    *          {@value #RELATION_COWORKER}, null or blank for both
    * @return the tasks, with their count, split between those assigned to the
-   *         user and those the user is a coworker of only, and whether more
-   *         remain
+   *         user and those the user is a coworker of only, whether more
+   *         remain, and the overview of them all when the page does not hold
+   *         them all
    */
   public TaskCollectionModel listAssignedTasks(Integer offset, // NOSONAR the tool's parameters, each one its own
                                                Integer limit,
@@ -960,6 +981,9 @@ public class TaskMcpTool implements McpToolPlugin {
     TaskCollectionModel collection = toTaskCollection(items, usedOffset, usedLimit, count);
     collection.setAssignedCount(assignedCount);
     collection.setCoworkerCount(bothCount - assignedCount);
+    if (count > items.size()) {
+      collection.setOverview(toOverview(listedQuery, count, zone));
+    }
     return collection;
   }
 
@@ -3082,11 +3106,7 @@ public class TaskMcpTool implements McpToolPlugin {
                                 boolean withSplit) {
     List<ProjectTaskCountDto> counts = taskService.countTasksByProject(taskQuery);
     List<ProjectTaskCountDto> kept = counts.stream()
-                                           .sorted(Comparator.comparingLong(ProjectTaskCountDto::getCount)
-                                                             .reversed()
-                                                             .thenComparing(ProjectTaskCountDto::getProjectName,
-                                                                            Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
-                                                             .thenComparingLong(ProjectTaskCountDto::getProjectId))
+                                           .sorted(MOST_TASKS_FIRST)
                                            .limit(MAX_PROJECT_COUNTS)
                                            .toList();
     // the open tasks of every board the user can access: their boards are
@@ -3296,20 +3316,15 @@ public class TaskMcpTool implements McpToolPlugin {
    */
   private void setDuePeriodCounts(TaskCollectionModel collection, TaskQuery taskQuery, TaskQuery openQuery, ZoneId zone) {
     LocalDate today = getToday(zone);
-    LocalDate nextWeek = getStartOfNextWeek(today);
-    Date startOfToday = Date.from(today.atStartOfDay(zone).toInstant());
-    Date startOfNextWeek = Date.from(nextWeek.atStartOfDay(zone).toInstant());
-    Date startOfWeekAfter = Date.from(nextWeek.plusWeeks(1).atStartOfDay(zone).toInstant());
+    Map<String, TaskQuery> periods = getDuePeriodQueries(taskQuery, today, zone);
+    Map<String, TaskQuery> openPeriods = getDuePeriodQueries(openQuery, today, zone);
     List<TaskGroupCountModel> groups = new ArrayList<>();
-    groups.add(countDuePeriod(DUE_PERIOD_OVERDUE, "due before today", taskQuery, openQuery, null, startOfToday));
-    groups.add(countDuePeriod(DUE_PERIOD_THIS_WEEK, "due this week", taskQuery, openQuery, startOfToday, startOfNextWeek));
-    groups.add(countDuePeriod(DUE_PERIOD_NEXT_WEEK, "due next week", taskQuery, openQuery, startOfNextWeek, startOfWeekAfter));
-    groups.add(countDuePeriod(DUE_PERIOD_LATER, "due later", taskQuery, openQuery, startOfWeekAfter, null));
-    TaskQuery none = taskQuery.clone();
-    none.setWithoutDueDate();
-    TaskQuery openNone = openQuery.clone();
-    openNone.setWithoutDueDate();
-    groups.add(new TaskGroupCountModel(DUE_PERIOD_NONE, "with no due date", null, null, countTasks(none), countTasks(openNone)));
+    periods.forEach((period, query) -> groups.add(new TaskGroupCountModel(period,
+                                                                          getDuePeriodName(period),
+                                                                          null,
+                                                                          null,
+                                                                          countTasks(query),
+                                                                          countTasks(openPeriods.get(period)))));
     collection.setGroups(groups);
     collection.setGroupCount(groups.size());
     collection.setGroupsNotListed(0);
@@ -3325,30 +3340,101 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
-   * Counts the tasks of one due period, those due at or after its start and
-   * strictly before its end.
+   * Narrows a query to each due period, in the order the answers list them.
    *
-   * @param key the period
-   * @param name the name the answer gives the period
-   * @param taskQuery the listing's query
-   * @param openQuery the query of the open tasks the user can access
+   * @param taskQuery the query, left unchanged
+   * @param today the user's day
+   * @param zone the user's time zone
+   * @return by period, a clone of the query restricted to the tasks due in it
+   */
+  private Map<String, TaskQuery> getDuePeriodQueries(TaskQuery taskQuery, LocalDate today, ZoneId zone) {
+    LocalDate nextWeek = getStartOfNextWeek(today);
+    Date startOfToday = Date.from(today.atStartOfDay(zone).toInstant());
+    Date startOfNextWeek = Date.from(nextWeek.atStartOfDay(zone).toInstant());
+    Date startOfWeekAfter = Date.from(nextWeek.plusWeeks(1).atStartOfDay(zone).toInstant());
+    Map<String, TaskQuery> periods = new LinkedHashMap<>();
+    periods.put(DUE_PERIOD_OVERDUE, getDueQuery(taskQuery, null, startOfToday));
+    periods.put(DUE_PERIOD_THIS_WEEK, getDueQuery(taskQuery, startOfToday, startOfNextWeek));
+    periods.put(DUE_PERIOD_NEXT_WEEK, getDueQuery(taskQuery, startOfNextWeek, startOfWeekAfter));
+    periods.put(DUE_PERIOD_LATER, getDueQuery(taskQuery, startOfWeekAfter, null));
+    TaskQuery none = taskQuery.clone();
+    none.setWithoutDueDate();
+    periods.put(DUE_PERIOD_NONE, none);
+    return periods;
+  }
+
+  /**
+   * @param taskQuery the query, left unchanged
    * @param from the start of the period, null for none
    * @param before the end of the period, excluded, null for none
-   * @return the period's group
+   * @return a clone of the query restricted to the tasks due at or after the
+   *         start and strictly before the end
    */
-  private TaskGroupCountModel countDuePeriod(String key,
-                                             String name,
-                                             TaskQuery taskQuery,
-                                             TaskQuery openQuery,
-                                             Date from,
-                                             Date before) {
+  private TaskQuery getDueQuery(TaskQuery taskQuery, Date from, Date before) {
     TaskQuery period = taskQuery.clone();
     period.setDueDateFrom(from);
     period.setDueDateBefore(before);
-    TaskQuery openPeriod = openQuery.clone();
-    openPeriod.setDueDateFrom(from);
-    openPeriod.setDueDateBefore(before);
-    return new TaskGroupCountModel(key, name, null, null, countTasks(period), countTasks(openPeriod));
+    return period;
+  }
+
+  /**
+   * @param period a due period
+   * @return the name the answers give it
+   */
+  private static String getDuePeriodName(String period) {
+    return switch (period) {
+    case DUE_PERIOD_OVERDUE -> "due before today";
+    case DUE_PERIOD_THIS_WEEK -> "due this week";
+    case DUE_PERIOD_NEXT_WEEK -> "due next week";
+    case DUE_PERIOD_LATER -> "due later";
+    default -> "with no due date";
+    };
+  }
+
+  /**
+   * Sums up every task a listing selects, by due period, by priority and by
+   * board, with count queries only: no task is read (EXO-98009). A completed
+   * task is never overdue, so with changed_since or completed_since the
+   * completed tasks due before today are in no due period.
+   *
+   * @param listedQuery the query the listing reads its tasks with, its
+   *          filters and its relation included
+   * @param count the count of the tasks it selects
+   * @param zone the user's time zone
+   * @return the overview
+   */
+  private TaskOverviewModel toOverview(TaskQuery listedQuery, long count, ZoneId zone) {
+    TaskQuery overdue = listedQuery.clone();
+    setOverdueOnly(overdue, zone);
+    Map<String, TaskQuery> periods = getDuePeriodQueries(listedQuery, getToday(zone), zone);
+    periods.put(DUE_PERIOD_OVERDUE, overdue);
+    List<TaskOverviewCountModel> duePeriods = new ArrayList<>();
+    periods.forEach((period, query) -> {
+      String name = DUE_PERIOD_OVERDUE.equals(period) ? DUE_PERIOD_OVERDUE : getDuePeriodName(period);
+      duePeriods.add(new TaskOverviewCountModel(period, name, null, null, countTasks(query)));
+    });
+    List<TaskOverviewCountModel> priorities = new ArrayList<>();
+    for (Priority priority : OVERVIEW_PRIORITIES) {
+      TaskQuery ofPriority = listedQuery.clone();
+      ofPriority.setShownPriority(priority);
+      priorities.add(new TaskOverviewCountModel(priority.name(), null, null, null, countTasks(ofPriority)));
+    }
+    List<ProjectTaskCountDto> boards = taskService.countTasksByProject(listedQuery);
+    List<TaskOverviewCountModel> projects = boards.stream()
+                                                  .sorted(MOST_TASKS_FIRST)
+                                                  .limit(MAX_OVERVIEW_PROJECTS)
+                                                  .map(board -> new TaskOverviewCountModel(null,
+                                                                                           null,
+                                                                                           board.getProjectId(),
+                                                                                           board.getProjectName(),
+                                                                                           board.getCount()))
+                                                  .toList();
+    long onBoards = boards.stream().mapToLong(ProjectTaskCountDto::getCount).sum();
+    return new TaskOverviewModel(duePeriods,
+                                 priorities,
+                                 projects,
+                                 boards.size() - projects.size(),
+                                 Math.max(0L, count - onBoards));
   }
 
   /**

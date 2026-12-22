@@ -405,6 +405,77 @@ public class TestTaskDAO extends AbstractTest {
   }
 
   /**
+   * The counts of the overview list_assigned_tasks gives (EXO-98009) add up
+   * on the engine to the count of the listed tasks, for both relations and
+   * for each one: by due period, by priority, the tasks saved with no
+   * priority under NONE, and by board with the personal tasks. A task the
+   * user is both assignee and coworker of, with another coworker, is counted
+   * once on its board. Mutants: the board count not distinct; the null
+   * priority left out of NONE; a period's bound taken twice.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void testTheOverviewCountsAddUpToTheListedTasks() throws Exception {
+    Date today = Date.from(Instant.parse("2026-10-07T22:00:00Z"));
+    Date nextWeek = Date.from(Instant.parse("2026-10-11T22:00:00Z"));
+    Date weekAfter = Date.from(Instant.parse("2026-10-18T22:00:00Z"));
+    // each bound itself, a day before the first one, and no due date
+    List<Date> dueDates = Arrays.asList(Date.from(today.toInstant().minus(1, ChronoUnit.DAYS)), today, nextWeek, weekAfter, null);
+    List<Priority> priorities = Arrays.asList(Priority.HIGH, Priority.NORMAL, Priority.LOW, Priority.NONE, null);
+    for (int i = 0; i < 7; i++) {
+      Task card = newCard("card " + i, newReaderBoard("Board " + i, "root"), i < 5 ? "root" : "john", "root", "mary");
+      card.setDueDate(dueDates.get(i % 5));
+      card.setPriority(priorities.get(i % 5));
+      tDAO.update(card);
+    }
+    Task personal = newTaskInstance("personal", "", "root");
+    personal.setPriority(Priority.HIGH);
+    tDAO.create(personal);
+    newCard("not theirs", newReaderBoard("Other", "root"), "john", "mary");
+
+    TaskQuery both = new TaskQuery();
+    both.setAssigneeOrCoworker(List.of("root"));
+    TaskQuery assignee = both.clone();
+    assignee.setAssignee(List.of("root"));
+    TaskQuery coworker = both.clone();
+    coworker.setCoworkerNotAssignee("root");
+    Map<TaskQuery, Integer> expected = new LinkedHashMap<>();
+    expected.put(both, 8);
+    expected.put(assignee, 6);
+    expected.put(coworker, 2);
+    for (Map.Entry<TaskQuery, Integer> entry : expected.entrySet()) {
+      TaskQuery listed = entry.getKey();
+      long count = entry.getValue();
+      assertEquals(count, taskService.countTasks(listed));
+
+      List<ProjectTaskCountDto> boards = tDAO.countTasksByProject(listed);
+      boards.forEach(board -> assertEquals(board.getProjectName(), 1L, board.getCount()));
+      assertEquals(listed == coworker ? count : count - 1, boards.size());
+
+      long byPriority = 0;
+      for (Priority priority : Priority.values()) {
+        TaskQuery ofPriority = listed.clone();
+        ofPriority.setShownPriority(priority);
+        byPriority += taskService.countTasks(ofPriority);
+      }
+      assertEquals(count, byPriority);
+
+      long byPeriod = 0;
+      for (Date[] period : new Date[][] { { null, today }, { today, nextWeek }, { nextWeek, weekAfter }, { weekAfter, null } }) {
+        TaskQuery due = listed.clone();
+        due.setDueDateFrom(period[0]);
+        due.setDueDateBefore(period[1]);
+        byPeriod += taskService.countTasks(due);
+      }
+      TaskQuery undated = listed.clone();
+      undated.setWithoutDueDate();
+      assertEquals(count, byPeriod + taskService.countTasks(undated));
+      assertEquals("The listed query is left unchanged", count, taskService.countTasks(listed));
+    }
+  }
+
+  /**
    * The tasks list_assigned_tasks lists with relation coworker: among the
    * tasks the user is assignee or coworker of, those the user is a coworker
    * of without being their assignee, a task with no assignee included, each
