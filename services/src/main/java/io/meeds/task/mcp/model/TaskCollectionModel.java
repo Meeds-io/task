@@ -34,7 +34,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 // the totals before the lists they sum up: the default mapper would write the
 // keys in alphabetical order
-@JsonPropertyOrder({ "count", "selected_open_count", "selected_completed_count", "assigned_count", "coworker_count", "managed_project_count", "project_count",
+@JsonPropertyOrder({ "count", "selected_open_count", "selected_completed_count", "assigned_count", "coworker_count", "overview", "managed_project_count", "project_count",
     "open_project_count", "idle_project_count", "overdue_count", "overdue_project_count", "personal_count",
     "projects_not_listed", "summary", "group_by", "group_count", "groups_not_listed", "groups", "projects", "tasks",
     "used_offset", "used_limit", "has_more", "next_offset" })
@@ -221,6 +221,14 @@ public class TaskCollectionModel {
   private Integer groupsNotListed;
 
   /**
+   * In list_assigned_tasks, when the page does not hold every task counted by
+   * {@code count}, those tasks counted by due period, by priority and by
+   * board (EXO-98009).
+   */
+  @JsonInclude(Include.NON_NULL)
+  private TaskOverviewModel overview;
+
+  /**
    * A page of tasks, with no count per board.
    *
    * @param tasks the tasks of the page
@@ -231,7 +239,7 @@ public class TaskCollectionModel {
    * @param nextOffset the offset of the next page, null when none remains
    */
   public TaskCollectionModel(List<?> tasks, int usedOffset, int usedLimit, long count, boolean hasMore, Integer nextOffset) {
-    this(tasks, usedOffset, usedLimit, count, hasMore, nextOffset, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    this(tasks, usedOffset, usedLimit, count, hasMore, nextOffset, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
   }
 
 }

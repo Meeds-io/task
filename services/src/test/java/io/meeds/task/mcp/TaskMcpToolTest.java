@@ -158,6 +158,8 @@ import io.meeds.task.mcp.model.TaskCommentCollectionModel;
 import io.meeds.task.mcp.model.TaskCommentModel;
 import io.meeds.task.mcp.model.TaskListItemModel;
 import io.meeds.task.mcp.model.TaskModel;
+import io.meeds.task.mcp.model.TaskOverviewCountModel;
+import io.meeds.task.mcp.model.TaskOverviewModel;
 import io.meeds.task.mcp.util.TaskDescriptionText;
 import io.meeds.task.plugin.TaskAclPlugin;
 
@@ -1978,7 +1980,7 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> listed = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(listed.capture(), eq(0), eq(10))).thenReturn(List.of(assigned, coworked, both));
     ArgumentCaptor<TaskQuery> overdue = ArgumentCaptor.forClass(TaskQuery.class);
-    when(taskService.findTasks(overdue.capture(), eq(0), eq(10))).thenReturn(List.of(both));
+    when(taskService.findTasks(overdue.capture(), eq(0), eq(10))).thenReturn(List.of(both, both, both));
     when(taskService.countTasks(any())).thenAnswer(invocation -> {
       TaskQuery counted = invocation.getArgument(0);
       return ((AggregateCondition) counted.getCondition()).getConditions()
@@ -2135,6 +2137,193 @@ public class TaskMcpToolTest {
                                                     () -> tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, "watcher"));
     assertEquals("Parameter 'relation' is 'assignee' or 'coworker', not 'watcher'", refused.getMessage());
     verifyNoInteractions(taskService);
+  }
+
+  /**
+   * When the page does not hold every task counted, list_assigned_tasks sums
+   * them all up (EXO-98009): the five due periods and the four priorities in
+   * their order, each counted on the listed query narrowed to it, the five
+   * boards with the most tasks, most first, those of one count by name
+   * ignoring case then by id, the boards left out counted, and the personal
+   * tasks as the count less the tasks of every board, those left out
+   * included. Mutants: two periods or two priorities swapped; the cap
+   * removed; the personal tasks read from the listed boards only; the ties
+   * in the reverse order.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listAssignedTasksSumsUpTheTasksAPageDoesNotHold() throws Exception { // NOSONAR
+    TaskDto assigned = mockTask();
+    when(assigned.getAssignee()).thenReturn(USER);
+    ArgumentCaptor<TaskQuery> listed = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.findLastUpdatedTasks(listed.capture(), eq(0), eq(100))).thenReturn(List.of(assigned));
+    ArgumentCaptor<TaskQuery> counted = ArgumentCaptor.forClass(TaskQuery.class);
+    // both relations, the assigned ones, the five periods, the four priorities
+    when(taskService.countTasks(counted.capture())).thenReturn(316, 300, 40, 20, 10, 30, 216, 50, 60, 70, 136);
+    ArgumentCaptor<TaskQuery> boards = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.countTasksByProject(boards.capture())).thenReturn(List.of(new ProjectTaskCountDto(1L, "Small", 3L),
+                                                                               new ProjectTaskCountDto(9L, "beta", 20L),
+                                                                               new ProjectTaskCountDto(3L, "Big", 90L),
+                                                                               new ProjectTaskCountDto(8L, "Beta", 20L),
+                                                                               new ProjectTaskCountDto(5L, "alpha", 20L),
+                                                                               new ProjectTaskCountDto(6L, "Middle", 50L),
+                                                                               new ProjectTaskCountDto(7L, "Smaller", 2L)));
+
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 100, null, null, null, null, null, null, null, null));
+
+    TaskOverviewModel overview = result.getOverview();
+    assertEquals(List.of(new TaskOverviewCountModel("overdue", "overdue", null, null, 40L),
+                         new TaskOverviewCountModel("this_week", "due this week", null, null, 20L),
+                         new TaskOverviewCountModel("next_week", "due next week", null, null, 10L),
+                         new TaskOverviewCountModel("later", "due later", null, null, 30L),
+                         new TaskOverviewCountModel("none", "with no due date", null, null, 216L)),
+                 overview.getDuePeriods());
+    assertEquals(List.of(new TaskOverviewCountModel("HIGH", null, null, null, 50L),
+                         new TaskOverviewCountModel("NORMAL", null, null, null, 60L),
+                         new TaskOverviewCountModel("LOW", null, null, null, 70L),
+                         new TaskOverviewCountModel("NONE", null, null, null, 136L)),
+                 overview.getPriorities());
+    assertEquals(List.of(new TaskOverviewCountModel(null, null, 3L, "Big", 90L),
+                         new TaskOverviewCountModel(null, null, 6L, "Middle", 50L),
+                         new TaskOverviewCountModel(null, null, 5L, "alpha", 20L),
+                         new TaskOverviewCountModel(null, null, 8L, "Beta", 20L),
+                         new TaskOverviewCountModel(null, null, 9L, "beta", 20L)),
+                 overview.getProjects());
+    assertEquals(2, overview.getProjectsNotListed());
+    assertEquals(111L, overview.getPersonalCount());
+    assertSame(listed.getValue(), boards.getValue());
+
+    // TODAY, 8 October 2026, is a Thursday in Paris, at UTC+2
+    String today = Date.from(Instant.parse("2026-10-07T22:00:00Z")).toString();
+    String nextWeek = Date.from(Instant.parse("2026-10-11T22:00:00Z")).toString();
+    String weekAfter = Date.from(Instant.parse("2026-10-18T22:00:00Z")).toString();
+    List<TaskQuery> queries = counted.getAllValues();
+    assertEquals(11, queries.size());
+    assertEquals("lt dueDate " + today, addedConditions(listed.getValue(), queries.get(2)).get(1));
+    assertEquals(List.of(List.of("gte dueDate " + today, "lt dueDate " + nextWeek),
+                         List.of("gte dueDate " + nextWeek, "lt dueDate " + weekAfter),
+                         List.of("gte dueDate " + weekAfter)),
+                 queries.subList(3, 6).stream().map(query -> addedConditions(listed.getValue(), query)).toList());
+    assertTrue(addedConditions(listed.getValue(), queries.get(6)).get(0).startsWith(SingleCondition.IS_NULL + " dueDate"));
+    assertEquals(List.of(SingleCondition.EQ + " priority HIGH", SingleCondition.EQ + " priority NORMAL", SingleCondition.EQ + " priority LOW"),
+                 queries.subList(7, 10).stream().map(query -> addedConditions(listed.getValue(), query).get(0)).toList());
+    String noPriority = addedConditions(listed.getValue(), queries.get(10)).get(0);
+    assertTrue(noPriority, noPriority.contains("priority NONE") && noPriority.contains(SingleCondition.IS_NULL + " priority"));
+
+    JsonNode json = JSON.readTree(JSON.writeValueAsString(result)).path("overview");
+    assertEquals(List.of("due_periods", "priorities", "projects", "projects_not_listed", "personal_count"), orderedNames(json));
+    assertEquals(List.of("key", "name", "count"), orderedNames(json.path("due_periods").path(0)));
+    assertEquals(List.of("key", "count"), orderedNames(json.path("priorities").path(0)));
+    assertEquals(List.of("project_id", "project_name", "count"), orderedNames(json.path("projects").path(0)));
+  }
+
+  /**
+   * A page holding every task, or none to hold, carries no overview, and
+   * nothing is counted for one (EXO-98009). Mutant: the overview built when
+   * the count equals the tasks returned.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listAssignedTasksHasNoOverviewWhenThePageHoldsEveryTask() throws Exception { // NOSONAR
+    TaskDto assigned = mockTask();
+    when(assigned.getAssignee()).thenReturn(USER);
+    when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(assigned, assigned), List.of());
+    when(taskService.countTasks(any())).thenReturn(2, 2, 0, 0);
+
+    TaskCollectionModel full = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel empty = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, null));
+
+    assertNull(full.getOverview());
+    assertNull(empty.getOverview());
+    assertFalse(JSON.readTree(JSON.writeValueAsString(full)).has("overview"));
+    verify(taskService, times(4)).countTasks(any());
+    verify(taskService, never()).countTasksByProject(any());
+  }
+
+  /**
+   * The overview counts what is listed (EXO-98009): with a relation, a
+   * priority and a due range, each of its queries keeps the listed query's
+   * conditions; a last page, shorter than the count, carries it too, and with
+   * no task on a board every task is personal. Mutants: the overview counted
+   * on the query of both relations; the overview kept to the first page.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listAssignedTasksOverviewCountsTheListedTasksOnly() throws Exception { // NOSONAR
+    TaskDto coworked = mockTask();
+    when(coworked.getAssignee()).thenReturn("mary");
+    ArgumentCaptor<TaskQuery> listed = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.findLastUpdatedTasks(listed.capture(), eq(300), eq(100))).thenReturn(List.of(coworked));
+    ArgumentCaptor<TaskQuery> counted = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.countTasks(counted.capture())).thenReturn(301);
+    ArgumentCaptor<TaskQuery> boards = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.countTasksByProject(boards.capture())).thenReturn(List.of());
+
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(300,
+                                                                                         100,
+                                                                                         null,
+                                                                                         null,
+                                                                                         null,
+                                                                                         null,
+                                                                                         "2026-11-09",
+                                                                                         "2026-11-15",
+                                                                                         Priority.HIGH,
+                                                                                         "coworker"));
+
+    assertEquals("coworker", relationOf(listed.getValue()));
+    assertTrue(hasDueDateCondition(listed.getValue()));
+    assertTrue(hasPriorityCondition(listed.getValue()));
+    assertSame(listed.getValue(), boards.getValue());
+    // both relations, the assigned ones, the listed ones, then the overview's nine
+    assertEquals(12, counted.getAllValues().size());
+    counted.getAllValues()
+           .subList(3, 12)
+           .forEach(query -> assertFalse(addedConditions(listed.getValue(), query).isEmpty()));
+    assertEquals(List.of(), result.getOverview().getProjects());
+    assertEquals(0, result.getOverview().getProjectsNotListed());
+    assertEquals(301L, result.getOverview().getPersonalCount());
+  }
+
+  /**
+   * With changed_since, whose listing keeps the completed tasks, the overview
+   * counts as overdue the open tasks only, as overdue_only does, and the
+   * other periods as listed (EXO-98009). Mutant: the overdue period read
+   * from the due dates alone.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listAssignedTasksOverviewNeverCountsACompletedTaskAsOverdue() throws Exception { // NOSONAR
+    TaskDto assigned = mockTask();
+    when(assigned.getAssignee()).thenReturn(USER);
+    ArgumentCaptor<TaskQuery> listed = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.findLastUpdatedTasks(listed.capture(), eq(0), eq(10))).thenReturn(List.of(assigned));
+    ArgumentCaptor<TaskQuery> counted = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.countTasks(counted.capture())).thenReturn(20);
+
+    runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, "2026-10-01", null, null, null, null, null));
+
+    assertFalse(selectsOpenTasksOnly(listed.getValue()));
+    List<TaskQuery> queries = counted.getAllValues();
+    assertEquals(11, queries.size());
+    assertTrue(selectsOpenTasksOnly(queries.get(2)));
+    queries.subList(3, 11).forEach(query -> assertFalse(selectsOpenTasksOnly(query)));
+  }
+
+  /**
+   * @param listed the query a listing read its tasks with
+   * @param narrowed a query expected to be a clone of it with more conditions
+   * @return the conditions it adds, once checked that it keeps every
+   *         condition of the listed query
+   */
+  private static List<String> addedConditions(TaskQuery listed, TaskQuery narrowed) {
+    List<String> kept = ((AggregateCondition) listed.getCondition()).getConditions().stream().map(TaskMcpToolTest::describe).toList();
+    List<String> all = ((AggregateCondition) narrowed.getCondition()).getConditions().stream().map(TaskMcpToolTest::describe).toList();
+    assertEquals(kept, all.subList(0, Math.min(kept.size(), all.size())));
+    return all.subList(kept.size(), all.size());
   }
 
   /**
