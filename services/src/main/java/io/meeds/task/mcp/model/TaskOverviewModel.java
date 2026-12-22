@@ -39,8 +39,8 @@ import lombok.NoArgsConstructor;
 public class TaskOverviewModel {
 
   /**
-   * The five due periods, always in this order: overdue, this week, next
-   * week, later, no due date.
+   * The five due periods, always in this order: overdue, open tasks only,
+   * this week, next week, later, no due date.
    */
   @JsonProperty("due_periods")
   private List<TaskOverviewCountModel> duePeriods;

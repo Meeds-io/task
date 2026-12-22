@@ -3393,7 +3393,9 @@ public class TaskMcpTool implements McpToolPlugin {
 
   /**
    * Sums up every task a listing selects, by due period, by priority and by
-   * board, with count queries only: no task is read (EXO-98009).
+   * board, with count queries only: no task is read (EXO-98009). A completed
+   * task is never overdue, so with changed_since or completed_since the
+   * completed tasks due before today are in no due period.
    *
    * @param listedQuery the query the listing reads its tasks with, its
    *          filters and its relation included
@@ -3402,12 +3404,15 @@ public class TaskMcpTool implements McpToolPlugin {
    * @return the overview
    */
   private TaskOverviewModel toOverview(TaskQuery listedQuery, long count, ZoneId zone) {
+    TaskQuery overdue = listedQuery.clone();
+    setOverdueOnly(overdue, zone);
+    Map<String, TaskQuery> periods = getDuePeriodQueries(listedQuery, getToday(zone), zone);
+    periods.put(DUE_PERIOD_OVERDUE, overdue);
     List<TaskOverviewCountModel> duePeriods = new ArrayList<>();
-    getDuePeriodQueries(listedQuery, getToday(zone), zone).forEach((period, query) -> duePeriods.add(new TaskOverviewCountModel(period,
-                                                                                                                                getDuePeriodName(period),
-                                                                                                                                null,
-                                                                                                                                null,
-                                                                                                                                countTasks(query))));
+    periods.forEach((period, query) -> {
+      String name = DUE_PERIOD_OVERDUE.equals(period) ? DUE_PERIOD_OVERDUE : getDuePeriodName(period);
+      duePeriods.add(new TaskOverviewCountModel(period, name, null, null, countTasks(query)));
+    });
     List<TaskOverviewCountModel> priorities = new ArrayList<>();
     for (Priority priority : OVERVIEW_PRIORITIES) {
       TaskQuery ofPriority = listedQuery.clone();

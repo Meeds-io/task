@@ -2173,7 +2173,7 @@ public class TaskMcpToolTest {
     TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, 100, null, null, null, null, null, null, null, null));
 
     TaskOverviewModel overview = result.getOverview();
-    assertEquals(List.of(new TaskOverviewCountModel("overdue", "due before today", null, null, 40L),
+    assertEquals(List.of(new TaskOverviewCountModel("overdue", "overdue", null, null, 40L),
                          new TaskOverviewCountModel("this_week", "due this week", null, null, 20L),
                          new TaskOverviewCountModel("next_week", "due next week", null, null, 10L),
                          new TaskOverviewCountModel("later", "due later", null, null, 30L),
@@ -2200,11 +2200,11 @@ public class TaskMcpToolTest {
     String weekAfter = Date.from(Instant.parse("2026-10-18T22:00:00Z")).toString();
     List<TaskQuery> queries = counted.getAllValues();
     assertEquals(11, queries.size());
-    assertEquals(List.of(List.of("lt dueDate " + today),
-                         List.of("gte dueDate " + today, "lt dueDate " + nextWeek),
+    assertEquals("lt dueDate " + today, addedConditions(listed.getValue(), queries.get(2)).get(1));
+    assertEquals(List.of(List.of("gte dueDate " + today, "lt dueDate " + nextWeek),
                          List.of("gte dueDate " + nextWeek, "lt dueDate " + weekAfter),
                          List.of("gte dueDate " + weekAfter)),
-                 queries.subList(2, 6).stream().map(query -> addedConditions(listed.getValue(), query)).toList());
+                 queries.subList(3, 6).stream().map(query -> addedConditions(listed.getValue(), query)).toList());
     assertTrue(addedConditions(listed.getValue(), queries.get(6)).get(0).startsWith(SingleCondition.IS_NULL + " dueDate"));
     assertEquals(List.of(SingleCondition.EQ + " priority HIGH", SingleCondition.EQ + " priority NORMAL", SingleCondition.EQ + " priority LOW"),
                  queries.subList(7, 10).stream().map(query -> addedConditions(listed.getValue(), query).get(0)).toList());
@@ -2285,6 +2285,32 @@ public class TaskMcpToolTest {
     assertEquals(List.of(), result.getOverview().getProjects());
     assertEquals(0, result.getOverview().getProjectsNotListed());
     assertEquals(301L, result.getOverview().getPersonalCount());
+  }
+
+  /**
+   * With changed_since, whose listing keeps the completed tasks, the overview
+   * counts as overdue the open tasks only, as overdue_only does, and the
+   * other periods as listed (EXO-98009). Mutant: the overdue period read
+   * from the due dates alone.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listAssignedTasksOverviewNeverCountsACompletedTaskAsOverdue() throws Exception { // NOSONAR
+    TaskDto assigned = mockTask();
+    when(assigned.getAssignee()).thenReturn(USER);
+    ArgumentCaptor<TaskQuery> listed = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.findLastUpdatedTasks(listed.capture(), eq(0), eq(10))).thenReturn(List.of(assigned));
+    ArgumentCaptor<TaskQuery> counted = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.countTasks(counted.capture())).thenReturn(20);
+
+    runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, "2026-10-01", null, null, null, null, null));
+
+    assertFalse(selectsOpenTasksOnly(listed.getValue()));
+    List<TaskQuery> queries = counted.getAllValues();
+    assertEquals(11, queries.size());
+    assertTrue(selectsOpenTasksOnly(queries.get(2)));
+    queries.subList(3, 11).forEach(query -> assertFalse(selectsOpenTasksOnly(query)));
   }
 
   /**
