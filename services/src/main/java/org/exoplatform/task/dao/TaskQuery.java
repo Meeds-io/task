@@ -343,6 +343,24 @@ public class TaskQuery extends Query implements Cloneable {
     this.add(Conditions.or(eq(TASK_ASSIGNEE, username), in(TASK_COWORKER, Collections.singletonList(username))));
   }
 
+  /**
+   * Same selection as {@link #setAssigneeIsTodoOf(String)}, with the tasks the
+   * user is a coworker of given by their identifiers: both sides of the OR are
+   * then conditions on the task table, which the database can serve with its
+   * assignee index and its primary key instead of reading every task through a
+   * join on the coworkers.
+   *
+   * @param username the user
+   * @param coworkerTaskIds the tasks the user is a coworker of, may be empty
+   */
+  public void setAssigneeIsTodoOf(String username, List<Long> coworkerTaskIds) {
+    if (coworkerTaskIds.isEmpty()) {
+      this.add(eq(TASK_ASSIGNEE, username));
+    } else {
+      this.add(Conditions.or(eq(TASK_ASSIGNEE, username), in(ID, coworkerTaskIds)));
+    }
+  }
+
   public void setLabelIds(List<Long> labelIds) {
     if (labelIds != null) {
       List<Condition> cond = new LinkedList<Condition>();

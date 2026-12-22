@@ -38,6 +38,8 @@ import org.exoplatform.services.security.Identity;
 import org.exoplatform.task.AbstractTest;
 import org.exoplatform.task.dao.condition.Conditions;
 import org.exoplatform.task.domain.*;
+import org.exoplatform.task.dto.TaskDto;
+import org.exoplatform.task.dto.TasksList;
 import org.exoplatform.task.exception.EntityNotFoundException;
 import org.exoplatform.task.service.TaskService;
 import org.exoplatform.task.service.UserService;
@@ -47,6 +49,7 @@ import org.exoplatform.task.storage.TaskStorage;
 import org.exoplatform.task.storage.impl.TaskStorageImpl;
 import io.meeds.task.search.TaskSearchConnector;
 import org.exoplatform.task.util.ListUtil;
+import org.exoplatform.task.util.ProjectUtil;
 import org.exoplatform.task.util.TaskUtil;
 import org.junit.After;
 import org.junit.Assert;
@@ -983,6 +986,72 @@ public class TestTaskDAO extends AbstractTest {
     assertNotContain(tasks, task5.getId());
   }
   
+  /**
+   * The open tasks of a due date window, assigned to the user or coworked,
+   * each listed once whatever its number of coworkers (EXO-97485).
+   */
+  @Test
+  public void testFilterMyTasksOfDueCategory() throws Exception {
+    createMyTask("assigned", username, Priority.HIGH, false, 0);
+    createMyTask("coworked", "other", Priority.NORMAL, false, 0, username, "other1", "other2");
+    createMyTask("both", username, Priority.LOW, false, 0, username, "other1");
+    createMyTask("neither", "other", Priority.HIGH, false, 0, "other1", "other2");
+    createMyTask("completed", "other", Priority.NONE, true, 0, username);
+    createMyTask("later", username, Priority.NONE, false, 10, username);
+
+    TasksList tasks = filterMyTasksOfToday(username, false, 0);
+    assertEquals(List.of("assigned", "coworked", "both"), titles(tasks));
+    assertEquals(3, tasks.getTasksSize());
+
+    TasksList page = filterMyTasksOfToday(username, false, 2);
+    assertEquals(List.of("assigned", "coworked"), titles(page));
+    assertEquals(3, page.getTasksSize());
+
+    TasksList withCompleted = filterMyTasksOfToday(username, true, 0);
+    assertEquals(List.of("assigned", "coworked", "both", "completed"), titles(withCompleted));
+    assertEquals(4, withCompleted.getTasksSize());
+
+    // Coworker of no task: assigned tasks only
+    TasksList noCoworkedTask = filterMyTasksOfToday("other", false, 0);
+    assertEquals(List.of("neither", "coworked"), titles(noCoworkedTask));
+    assertEquals(0, filterMyTasksOfToday("nobody", false, 0).getTasksSize());
+  }
+
+  @Test
+  public void testFindCoworkerTaskIds() {
+    Task open = createMyTask("open", "other", Priority.NONE, false, 0, username, "other1");
+    Task completed = createMyTask("completed", "other", Priority.NONE, true, 0, username);
+    createMyTask("assigned", username, Priority.NONE, false, 0, "other1");
+
+    assertEquals(List.of(open.getId()), tDAO.findCoworkerTaskIds(username, true, 10));
+    assertEquals(Set.of(open.getId(), completed.getId()), new HashSet<>(tDAO.findCoworkerTaskIds(username, false, 10)));
+    assertEquals(1, tDAO.findCoworkerTaskIds(username, false, 1).size());
+  }
+
+  private Task createMyTask(String title,
+                            String assignee,
+                            Priority priority,
+                            boolean completed,
+                            int dueInDays,
+                            String... coworkers) {
+    Task task = newTaskInstance(title, "", assignee);
+    task.setPriority(priority);
+    task.setCompleted(completed);
+    task.setDueDate(Date.from(Instant.now().plus(dueInDays, ChronoUnit.DAYS)));
+    task.setCoworker(new HashSet<>(Arrays.asList(coworkers)));
+    return tDAO.create(task);
+  }
+
+  private TasksList filterMyTasksOfToday(String user, boolean showCompleted, int limit) throws Exception {
+    return taskService.filterTasks(null, ProjectUtil.TODO_PROJECT_ID, null, null, null, null, null, null, null, null, null,
+                                   new Identity(user), "today", null, TimeZone.getDefault(), showCompleted, true, false, false,
+                                   "priority", null, 0, limit);
+  }
+
+  private List<String> titles(TasksList tasks) {
+    return tasks.getListTasks().stream().map(TaskDto::getTitle).toList();
+  }
+
   @Test
   public void testTaskLog() throws EntityNotFoundException {
     Task task = newTaskInstance("Task 1", "", null);
