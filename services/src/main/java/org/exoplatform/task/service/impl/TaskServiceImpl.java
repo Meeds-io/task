@@ -77,6 +77,9 @@ public class TaskServiceImpl implements TaskService {
     /** The most change log entries a task's changes come with (EXO-91902). */
     private static final int CHANGE_LOG_LIMIT = 100;
 
+    /** The most coworked task identifiers a filter query lists (EXO-97485) */
+    private static final int MAX_COWORKER_TASK_IDS = 1000;
+
     private static final Log LOG = ExoLogger.getExoLogger(TaskServiceImpl.class);
 
     @Inject
@@ -522,7 +525,7 @@ public class TaskServiceImpl implements TaskService {
             defGroupBys =  Arrays.asList(TaskUtil.NONE, TaskUtil.PROJECT, TaskUtil.LABEL, TaskUtil.DUEDATE,TaskUtil.ASSIGNEE);
             defOrders =  Arrays.asList(TaskUtil.TITLE, TaskUtil.STATUS, TaskUtil.DUEDATE, TaskUtil.PRIORITY, TaskUtil.RANK);
             if (dueDate != null || (dueCategory != null && !dueCategory.isEmpty())) {
-                taskQuery.setAssigneeIsTodoOf(currIdentity.getUserId());
+                setAssigneeOrCoworkerCondition(taskQuery, currIdentity.getUserId(), !advanceSearch || !isShowCompleted);
             } else {
                 taskQuery.setIsTodoOf(currIdentity.getUserId());
             }
@@ -630,9 +633,26 @@ public class TaskServiceImpl implements TaskService {
             listTasks = new ArrayList<>();
         } else {
             listTasks = findTasks(taskQuery,offset,limit);
-            tasksSize = countTasks(taskQuery);
+            // Without a limit the whole list is loaded, so its size is the count
+            tasksSize = limit <= 0 ? listTasks.size() : countTasks(taskQuery);
         }
        return new TasksList(listTasks,tasksSize);
+    }
+
+    /**
+     * Restricts a query to the tasks assigned to or coworked by a user. The
+     * coworked tasks are read first, to leave the query with conditions on the
+     * task table only. Beyond {@link #MAX_COWORKER_TASK_IDS} of them, the
+     * condition stays a join on the coworkers, so that the list of identifiers
+     * sent to the database is bounded.
+     */
+    private void setAssigneeOrCoworkerCondition(TaskQuery taskQuery, String username, boolean openOnly) {
+        List<Long> coworkerTaskIds = taskStorage.findCoworkerTaskIds(username, openOnly, MAX_COWORKER_TASK_IDS + 1);
+        if (coworkerTaskIds.size() > MAX_COWORKER_TASK_IDS) {
+            taskQuery.setAssigneeIsTodoOf(username);
+        } else {
+            taskQuery.setAssigneeIsTodoOf(username, coworkerTaskIds);
+        }
     }
 
     @Override

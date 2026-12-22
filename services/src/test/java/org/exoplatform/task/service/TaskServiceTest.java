@@ -23,6 +23,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mockStatic;
@@ -40,6 +41,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.stream.LongStream;
 
 import org.junit.After;
 import org.junit.Before;
@@ -71,6 +73,9 @@ import org.exoplatform.task.dao.StatusHandler;
 import org.exoplatform.task.dao.TaskHandler;
 import org.exoplatform.task.dao.TaskLogHandler;
 import org.exoplatform.task.dao.TaskQuery;
+import org.exoplatform.task.dao.condition.AggregateCondition;
+import org.exoplatform.task.dao.condition.Condition;
+import org.exoplatform.task.dao.condition.SingleCondition;
 import org.exoplatform.task.domain.Task;
 import org.exoplatform.task.dto.ProjectDto;
 import org.exoplatform.task.dto.StatusDto;
@@ -587,6 +592,62 @@ public class TaskServiceTest {
     assertEquals(List.of("root"), queries.get(0).getAssignee());
     assertNull("a due category must not list the tasks where the user is only mentioned",
                queries.get(2 * perCall).getAssignee());
+  }
+
+  /**
+   * A request without a limit loads the whole list: its size is the count, so
+   * only the list query is built (EXO-97485).
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testFilterMyTasksWithoutLimitDoesNotCount() throws Exception {
+    ListAccess<Task> list = Mockito.mock(ListAccess.class);
+    when(list.load(0, 0)).thenReturn(new Task[] { TestUtils.getDefaultTask(), TestUtils.getDefaultTask() });
+    when(taskHandler.findTasks(any(TaskQuery.class))).thenReturn(list);
+
+    TasksList tasks = taskService.filterTasks(null, ProjectUtil.TODO_PROJECT_ID, null, null, null, null, null, null, null, null,
+                                              null, new Identity("root"), "today", null, TimeZone.getDefault(), false, false,
+                                              false, false, null, null, 0, 0);
+
+    assertEquals(2, tasks.getListTasks().size());
+    assertEquals(2, tasks.getTasksSize());
+    verify(taskHandler, times(1)).findTasks(any(TaskQuery.class));
+    verify(list, never()).getSize();
+    verify(taskHandler, times(1)).findCoworkerTaskIds("root", true, 1001);
+  }
+
+  /**
+   * The coworked task identifiers are listed in the query up to 1000; beyond,
+   * the query keeps the condition on the coworkers.
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testFilterMyTasksBoundsTheCoworkedTaskIds() throws Exception {
+    ListAccess<Task> emptyList = Mockito.mock(ListAccess.class);
+    when(emptyList.load(0, 0)).thenReturn(new Task[0]);
+    ArgumentCaptor<TaskQuery> queryCaptor = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskHandler.findTasks(queryCaptor.capture())).thenReturn(emptyList);
+    when(taskHandler.findCoworkerTaskIds("root", true, 1001)).thenReturn(LongStream.range(0, 1000).boxed().toList(),
+                                                                         LongStream.range(0, 1001).boxed().toList());
+    Identity root = new Identity("root");
+
+    for (int i = 0; i < 2; i++) {
+      taskService.filterTasks(null, ProjectUtil.TODO_PROJECT_ID, null, null, null, null, null, null, null, null, null, root,
+                              "today", null, TimeZone.getDefault(), false, false, false, false, null, null, 0, 0);
+    }
+
+    List<TaskQuery> queries = queryCaptor.getAllValues();
+    assertTrue(conditionFields(queries.get(0).getCondition()).contains("id"));
+    assertFalse(conditionFields(queries.get(0).getCondition()).contains("coworker"));
+    assertTrue(conditionFields(queries.get(1).getCondition()).contains("coworker"));
+    assertFalse(conditionFields(queries.get(1).getCondition()).contains("id"));
+  }
+
+  private List<String> conditionFields(Condition condition) {
+    if (condition instanceof AggregateCondition aggregate) {
+      return aggregate.getConditions().stream().flatMap(child -> conditionFields(child).stream()).toList();
+    }
+    return List.of(((SingleCondition<?>) condition).getField());
   }
 
   private TasksList filterMyTasks(Identity identity, String dueCategory) throws Exception {

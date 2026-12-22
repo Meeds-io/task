@@ -185,6 +185,16 @@ public interface TaskStorage {
     List<Long> getAllIds(int offset, int limit);
 
     /**
+     * Retrieves the identifiers of the tasks a user is a coworker of.
+     *
+     * @param username the user
+     * @param openOnly true to leave out the completed tasks
+     * @param limit the maximum number of identifiers to retrieve, positive
+     * @return the task identifiers
+     */
+    List<Long> findCoworkerTaskIds(String username, boolean openOnly, int limit);
+
+    /**
      * Find tasks assigned to a user using a term to find in title or description of
      * the task
      *
