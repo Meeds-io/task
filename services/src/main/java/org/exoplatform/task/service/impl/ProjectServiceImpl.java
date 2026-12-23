@@ -191,7 +191,7 @@ public class ProjectServiceImpl implements ProjectService {
   private ProjectDto getStoredProject(long projectId) {
     try {
       return projectStorage.getProject(projectId);
-    } catch (EntityNotFoundException e) {
+    } catch (EntityNotFoundException _) {
       return null;
     }
   }

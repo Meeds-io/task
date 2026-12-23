@@ -112,14 +112,14 @@ public class BulkQueriesIT {
     try (EntityManager entityManager = factory.getObject().createEntityManager();
         MockedStatic<EntityManagerHolder> holder = mockStatic(EntityManagerHolder.class)) {
       holder.when(EntityManagerHolder::get).thenReturn(entityManager);
-      assertProjects(entityManager);
+      assertProjects();
       assertCompletion(entityManager);
     } finally {
       factory.destroy();
     }
   }
 
-  private void assertProjects(EntityManager entityManager) {
+  private void assertProjects() {
     ProjectHandler projects = new ProjectDAOImpl();
     Map<Long, Project> found = projects.findByIdsWithMembers(List.of(1L, 2L, 99L))
                                        .stream()

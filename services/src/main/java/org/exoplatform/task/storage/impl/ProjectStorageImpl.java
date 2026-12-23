@@ -26,6 +26,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.LongConsumer;
 import java.util.stream.Collectors;
@@ -84,7 +85,7 @@ public class ProjectStorageImpl implements ProjectStorage {
      * @return the project with copies of both sets, empty for a null one
      */
     private static ProjectDto toDtoWithMembers(Project project) {
-        ProjectDto projectDto = StorageUtil.projectToDto(project);
+        ProjectDto projectDto = Objects.requireNonNull(StorageUtil.projectToDto(project));
         projectDto.setManager(new HashSet<>(CollectionUtils.emptyIfNull(project.getManager())));
         projectDto.setParticipator(new HashSet<>(CollectionUtils.emptyIfNull(project.getParticipator())));
         return projectDto;
