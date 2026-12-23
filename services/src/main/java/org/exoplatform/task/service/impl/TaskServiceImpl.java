@@ -639,22 +639,6 @@ public class TaskServiceImpl implements TaskService {
        return new TasksList(listTasks,tasksSize);
     }
 
-    /**
-     * Restricts a query to the tasks assigned to or coworked by a user. The
-     * coworked tasks are read first, to leave the query with conditions on the
-     * task table only. Beyond {@link #MAX_COWORKER_TASK_IDS} of them, the
-     * condition stays a join on the coworkers, so that the list of identifiers
-     * sent to the database is bounded.
-     */
-    private void setAssigneeOrCoworkerCondition(TaskQuery taskQuery, String username, boolean openOnly) {
-        List<Long> coworkerTaskIds = taskStorage.findCoworkerTaskIds(username, openOnly, MAX_COWORKER_TASK_IDS + 1);
-        if (coworkerTaskIds.size() > MAX_COWORKER_TASK_IDS) {
-            taskQuery.setAssigneeIsTodoOf(username);
-        } else {
-            taskQuery.setAssigneeIsTodoOf(username, coworkerTaskIds);
-        }
-    }
-
     @Override
     public boolean isExternal(String userId) {
         IdentityManager identityManager = CommonsUtils.getService(IdentityManager.class);
@@ -754,6 +738,22 @@ public class TaskServiceImpl implements TaskService {
             }
         }
         return changes;
+    }
+
+    /**
+     * Restricts a query to the tasks assigned to or coworked by a user. The
+     * coworked tasks are read first, to leave the query with conditions on the
+     * task table only. Beyond {@link #MAX_COWORKER_TASK_IDS} of them, the
+     * condition stays a join on the coworkers, so that the list of identifiers
+     * sent to the database is bounded.
+     */
+    private void setAssigneeOrCoworkerCondition(TaskQuery taskQuery, String username, boolean openOnly) {
+        List<Long> coworkerTaskIds = taskStorage.findCoworkerTaskIds(username, openOnly, MAX_COWORKER_TASK_IDS + 1);
+        if (coworkerTaskIds.size() > MAX_COWORKER_TASK_IDS) {
+            taskQuery.setAssigneeIsTodoOf(username);
+        } else {
+            taskQuery.setAssigneeIsTodoOf(username, coworkerTaskIds);
+        }
     }
 
     /**
