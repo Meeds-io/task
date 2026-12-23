@@ -1922,6 +1922,67 @@ public class TaskMcpToolTest {
   }
 
   /**
+   * A task whose history entries have no date, which an upgrade to 7.2 left
+   * so, was last updated when it was created. Mutant: the date of the first
+   * entry taken without a check.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aHistoryWithoutDatesGivesNoUpdateDate() throws Exception { // NOSONAR
+    TaskDto task = mockTask();
+    when(task.getCreatedTime()).thenReturn(Date.from(Instant.parse("2024-03-01T10:00:00Z")));
+    when(taskService.getTaskLogs(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(log(1, "created", "ToDo", "1970-01-01T00:00:00Z")));
+    when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(task));
+
+    try (MockedStatic<McpToolUtils> mocked = mockStatic(McpToolUtils.class)) {
+      mocked.when(McpToolUtils::getUserTimeZone).thenReturn(TimeZone.getTimeZone("UTC"));
+      mocked.when(() -> McpToolUtils.formatDate(any(Date.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0, Date.class).toInstant().toString());
+      TaskWithChangeLogModel model =
+                                   (TaskWithChangeLogModel) tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null)
+                                                                .getTasks()
+                                                                .get(0);
+      assertEquals("2024-03-01T10:00:00Z", model.getUpdatedDate());
+    }
+  }
+
+  /**
+   * An entry without a date is listed before the comments and the dated
+   * entries, oldest first. Mutant: the dates compared as they are.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void anEntryWithoutADateIsListedBeforeTheComments() throws Exception { // NOSONAR
+    TaskDto task = mockTask();
+    when(taskService.getTaskLogs(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(log(2, "edit_title", "Title", "2026-10-05T10:00:00Z"),
+                                                                                      log(1, "created", "ToDo", "1970-01-01T00:00:00Z")));
+    CommentDto comment = mock(CommentDto.class);
+    when(comment.getCreatedTime()).thenReturn(Date.from(Instant.parse("2026-10-04T10:00:00Z")));
+    when(commentService.countComments(TASK_ID)).thenReturn(1);
+    when(commentService.getCommentsWithSubs(TASK_ID, 0, 1)).thenReturn(List.of(comment));
+    when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(task));
+
+    try (MockedStatic<McpToolUtils> mocked = mockStatic(McpToolUtils.class)) {
+      mocked.when(McpToolUtils::getUserTimeZone).thenReturn(TimeZone.getTimeZone("UTC"));
+      // as the method does: no date for a time that isn't positive
+      mocked.when(() -> McpToolUtils.formatDate(any(Long.class))).thenAnswer(invocation -> {
+        long time = invocation.getArgument(0, Long.class);
+        return time > 0 ? Instant.ofEpochMilli(time).toString() : null;
+      });
+      mocked.when(() -> McpToolUtils.formatDate(any(Date.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0, Date.class).toInstant().toString());
+      TaskWithChangeLogModel model =
+                                   (TaskWithChangeLogModel) tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null)
+                                                                .getTasks()
+                                                                .get(0);
+      assertEquals(Arrays.asList(null, "2026-10-04T10:00:00Z", "2026-10-05T10:00:00Z"),
+                   model.getChangeLogs().stream().map(TaskChangeLog::getActionDate).toList());
+    }
+  }
+
+  /**
    * A date is the start of that day in the user's time zone also on a day
    * whose midnight the zone skips: in America/Sao_Paulo on 2018-11-04 the
    * day starts at 01:00 local, 03:00 UTC. Mutant: midnight read as UTC.
