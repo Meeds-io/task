@@ -20,7 +20,9 @@
     class="projectCardItem d-flex flex-column"
     flat
     outlined
-    hover>
+    hover
+    @mouseenter="retrieveManagers"
+    @focusin="retrieveManagers">
     <!-- Left accent bar carrying the project color -->
     <div
       :class="project.color || 'projectMonogramDefault'"
@@ -32,7 +34,7 @@
         @click="showProjectTasksDetails(project)">
         <div class="projectCardTitle text-truncate">{{ project.name }}</div>
         <div
-          v-if="!isInSpace && project.space && projectSpace && projectSpace.displayName"
+          v-if="!isInSpace && space && space.displayName"
           class="d-flex align-center text-truncate mt-1">
           <exo-space-avatar
             :space="space"
@@ -123,12 +125,11 @@
     <div class="px-3 pt-3 pb-2 mt-3 d-flex align-center projectCardFooter">
       <exo-user-avatars-list
         v-if="avatarToDisplay.length"
-        :users="avatarToDisplay"
-        :max="4"
+        :users="managerUsers"
+        :max="maxDisplayedManagers"
         :icon-size="28"
         :margin-left="avatarToDisplay.length > 1 && 'ml-n3' || ''"
         :compact="avatarToDisplay.length > 1"
-        retrieve-extra-information
         @open-detail="$root.$emit('displayProjectManagers', avatarToDisplay)" />
       <span v-else class="caption text-light-color">{{ $t('message.noManager') }}</span>
       <v-spacer />
@@ -136,7 +137,8 @@
         v-if="tasksCount"
         class="projectCardProgress d-flex align-center flex-shrink-0">
         <span class="caption text-light-color me-2">{{ tasksCount }}</span>
-        <div class="projectCardProgressBar d-flex">
+        <!-- keyed on the segments' order: tooltips already rendered are not reordered -->
+        <div :key="segmentsOrder" class="projectCardProgressBar d-flex">
           <v-tooltip
             v-for="segment in statusSegments"
             :key="segment.name"
@@ -176,6 +178,21 @@
   </v-card>
 </template>
 <script>
+const MAX_DISPLAYED_MANAGERS = 4;
+
+// Cards share managers: each one is requested once for the page
+const sharedRequests = new Map();
+
+function requestOnce(key, request) {
+  if (!sharedRequests.has(key)) {
+    sharedRequests.set(key, request().catch(e => {
+      sharedRequests.delete(key);
+      throw e;
+    }));
+  }
+  return sharedRequests.get(key);
+}
+
 export default {
   props: {
     project: {
@@ -187,9 +204,6 @@ export default {
     return {
       displayActionMenu: false,
       waitTimeUntilCloseMenu: 200,
-      tasksCount: null,
-      statusStats: [],
-      statusRanks: {},
       // Palette for the per-status progress segments, indexed by the status
       // column rank so a given status keeps the same colour on every card:
       // ToDo (slate) -> InProgress (blue) -> WaitingOn (amber) -> Done (green).
@@ -221,7 +235,8 @@ export default {
         { class: 'plum' },
       ],
       managerIdentities: this.project && this.project.managerIdentities,
-      projectSpace: {},
+      maxDisplayedManagers: MAX_DISPLAYED_MANAGERS,
+      managerUsers: [],
     };
   },
   computed: {
@@ -249,7 +264,10 @@ export default {
       return projectManagersList;
     },
     space() {
-      return this.projectSpace;
+      return this.project && this.project.spaceCard;
+    },
+    tasksCount() {
+      return this.project && this.project.statistics ? this.project.statistics.totalNumberTasks : null;
     },
     isInSpace() {
       // When the portlet is displayed inside a space, every project belongs to
@@ -260,10 +278,10 @@ export default {
       if (!this.tasksCount) {
         return [];
       }
-      return this.statusStats
+      return this.project.statistics.statusStats
         .filter(stat => stat.value > 0)
         .map(stat => {
-          const rank = this.statusRanks[stat.name] || 0;
+          const rank = stat.rank || 0;
           return {
             name: stat.name,
             value: stat.value,
@@ -273,6 +291,34 @@ export default {
           };
         })
         .sort((a, b) => a.rank - b.rank);
+    },
+    segmentsOrder() {
+      return this.statusSegments.map(segment => segment.name).join();
+    },
+  },
+  watch: {
+    avatarToDisplay: {
+      immediate: true,
+      handler() {
+        // The list's fields draw the avatars. Every field the avatar checks is
+        // set, so that it sends no request of its own. The objects are completed
+        // in place once retrieved: replacing them would re-create the avatars
+        this.managerUsers = this.avatarToDisplay.map(({userName, ariaLabel}) => {
+          const manager = this.managerIdentities.find(identity => identity.username === userName);
+          return {
+            id: userName,
+            username: userName,
+            // the name of a deleted user comes from its profile
+            fullname: manager.deleted ? '' : manager.displayName,
+            avatar: manager.avatar,
+            enabled: manager.enable !== false,
+            deleted: !!manager.deleted,
+            external: false,
+            primaryProperty: '',
+            ariaLabel,
+          };
+        });
+      },
     },
   },
   created() {
@@ -286,49 +332,8 @@ export default {
     this.$root.$on('update-projects-list-avatar',managerIdentities =>{
       this.project.managerIdentities=managerIdentities;
     });
-    if (!this.isInSpace && this.project && this.project.space && this.project.spaceDetails ) {
-      this.retrieveSpaceInformation(this.project.spaceDetails.id);
-    }
-  },
-  mounted() {
-    if (this.project && this.project.id && this.$projectService && this.$projectService.getProjectStats) {
-      // Cards render off-screen in the same tick (a page of 20+ fires no REST
-      // calls until scrolled into view), so only fetch stats once the card
-      // actually becomes visible instead of unconditionally for every card.
-      this.statsObserver = new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          this.statsObserver.disconnect();
-          this.fetchStats();
-        }
-      });
-      this.statsObserver.observe(this.$el);
-    }
-  },
-  beforeDestroy() {
-    if (this.statsObserver) {
-      this.statsObserver.disconnect();
-    }
   },
   methods: {
-    fetchStats() {
-      // Order the status segments by their column rank so the bar mirrors the
-      // board's left-to-right workflow; counts come from the statistics endpoint.
-      // Both are awaited together so the ranks are known on the first render of
-      // the segments (otherwise re-sorting after a late ranks fetch wouldn't
-      // reorder the keyed v-tooltip nodes already in the DOM).
-      const statusesPromise = this.$tasksService && this.$tasksService.getStatusesByProjectId
-        ? this.$tasksService.getStatusesByProjectId(this.project.id).catch(() => [])
-        : Promise.resolve([]);
-      Promise.all([statusesPromise, this.$projectService.getProjectStats(this.project.id)])
-        .then(([statuses, data]) => {
-          const ranks = {};
-          (statuses || []).forEach(status => ranks[status.name] = status.rank);
-          this.statusRanks = ranks;
-          this.tasksCount = data && data.totalNumberTasks || 0;
-          this.statusStats = data && data.statusStats || [];
-        })
-        .catch(() => this.tasksCount = null);
-    },
     showProjectTasksDetails(project) {
       document.dispatchEvent(new CustomEvent('showProjectTasks', {detail: project}));
     },
@@ -374,11 +379,15 @@ export default {
       text = div.textContent || div.innerText || '';
       return text;
     },
-    retrieveSpaceInformation(spaceId) {
-      this.$spaceService.getSpaceById(spaceId, 'favorite').then(space => {
-        this.projectSpace = space;
+    retrieveManagers() {
+      // The hover card shows fields the list lacks, as the external mark
+      this.managerUsers.slice(0, MAX_DISPLAYED_MANAGERS).forEach(manager => {
+        requestOnce(`user-${manager.username}`, () => this.$userService.getUser(manager.username, 'settings'))
+          .then(user => Object.keys(user).forEach(key => this.$set(manager, key, user[key])))
+          // the avatar stays drawn from the list's fields
+          .catch(e => console.error('Error retrieving project manager', e));
       });
-    }
+    },
   },
 };
 </script>

@@ -18,11 +18,14 @@
  */
 package org.exoplatform.task.storage.impl;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -100,6 +103,32 @@ public class StatusStorageImpl implements StatusStorage {
       daoHandler.getStatusHandler().updateAll(projectStatuses);
     }
     return projectStatuses.stream().map((Status status) -> StorageUtil.statusToDTO(status,projectStorage)).collect(Collectors.toList());
+  }
+
+  @Override
+  public Map<Long, List<StatusDto>> getStatusesByProjectIds(List<Long> projectIds) {
+    Map<Long, List<StatusDto>> statusesByProject = new HashMap<>();
+    for (Object[] row : daoHandler.getStatusHandler().findStatusesByProjects(projectIds)) {
+      StatusDto status = new StatusDto();
+      status.setId((Long) row[1]);
+      status.setName((String) row[2]);
+      status.setRank((Integer) row[3]);
+      statusesByProject.computeIfAbsent((Long) row[0], id -> new ArrayList<>()).add(status);
+    }
+    statusesByProject.values().forEach(this::rankAsGetStatuses);
+    return statusesByProject;
+  }
+
+  /** The ranks {@link #getStatuses(long)} gives when two statuses share one. */
+  private void rankAsGetStatuses(List<StatusDto> statuses) {
+    if (statuses.stream().map(StatusDto::getRank).distinct().count() == statuses.size()) {
+      return;
+    }
+    statuses.sort(Comparator.comparing(StatusDto::getRank, Comparator.nullsFirst(Comparator.<Integer> naturalOrder()))
+                            .thenComparing(StatusDto::getId, Comparator.reverseOrder()));
+    for (int i = 0; i < statuses.size(); i++) {
+      statuses.get(i).setRank(i);
+    }
   }
 
   @Override
