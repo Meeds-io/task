@@ -25,6 +25,7 @@ import org.exoplatform.task.domain.Task;
 import org.exoplatform.task.dto.ProjectTaskCountDto;
 import org.exoplatform.task.dto.TaskGroupCountDto;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -67,6 +68,15 @@ public interface TaskHandler extends GenericDAO<Task, Long> {
   Task findTaskByActivityId(String activityId);
 
   void updateStatus(Status stOld, Status stNew);
+
+  /**
+   * Marks as completed, in one statement, the tasks still open among the given
+   * ones, and refreshes those the current session already holds: a later update
+   * of such a task in the same session would otherwise reopen it.
+   *
+   * @param taskIds the task ids
+   */
+  void markCompleted(Collection<Long> taskIds);
 
   void updateTaskOrder(long currentTaskId, Status newStatus, long[] orders);
 

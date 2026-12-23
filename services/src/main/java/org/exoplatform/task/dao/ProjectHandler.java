@@ -20,6 +20,7 @@ package org.exoplatform.task.dao;
 
 import org.exoplatform.services.security.Identity;
 
+import java.util.Collection;
 import java.util.List;
 
 import org.exoplatform.commons.api.persistence.GenericDAO;
@@ -27,6 +28,15 @@ import org.exoplatform.commons.utils.ListAccess;
 import org.exoplatform.task.domain.Project;
 
 public interface ProjectHandler extends GenericDAO<Project, Long> {
+
+    /**
+     * Reads several projects with their managers and participants loaded, in
+     * one query.
+     *
+     * @param projectIds the project ids
+     * @return the managed projects found, in no given order; empty for no id
+     */
+    List<Project> findByIdsWithMembers(Collection<Long> projectIds);
 
     List<Project> findCollaboratedProjects(Identity user, String keyword,int offset ,int limit);
 

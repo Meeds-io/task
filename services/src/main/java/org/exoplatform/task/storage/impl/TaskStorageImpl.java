@@ -202,6 +202,11 @@ public class TaskStorageImpl implements TaskStorage {
     }
 
     @Override
+    public void markCompleted(Collection<Long> taskIds) {
+        daoHandler.getTaskHandler().markCompleted(taskIds);
+    }
+
+    @Override
     public void updateTaskOrder(long currentTaskId, Status newStatus, long[] orders) {
         daoHandler.getTaskHandler().updateTaskOrder(currentTaskId, newStatus, orders);
     }

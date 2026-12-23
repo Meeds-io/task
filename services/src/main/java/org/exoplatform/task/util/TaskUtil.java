@@ -63,6 +63,37 @@ public final class TaskUtil {
   public static final String           TASK_DELETED                                    = "exo.task.taskDeleted";
 
   /**
+   * Broadcast when an update of a task, or a move, changes its project, with
+   * a {@link org.exoplatform.task.service.TaskProjectPayload} as data. It is
+   * broadcast before the commit, inside the update's transaction and on the
+   * writer's thread, for a listener that stores a row with the change: the
+   * change may still roll back, so an asynchronous listener may act on one
+   * that never happened. {@link #TASK_UPDATED} follows, once the update has
+   * committed, or before the outer commit when the update joined its caller's
+   * transaction.
+   * <p>
+   * An exception a listener throws does not stop the change, the listener
+   * service only logs it. A listener whose failure must roll the change back
+   * writes in a {@code @ContainerTransactional(atomic = true)} method: it joins
+   * the transaction and marks it for rollback on any failure. A write outside
+   * such a method is not enough: a lock wait timeout on MySQL or MariaDB
+   * leaves the transaction unmarked, and the change commits without the
+   * listener's row.
+   */
+  public static final String           TASK_PROJECT_CHANGED                            = "exo.task.projectChanged";
+
+  /**
+   * Broadcast when an update of a project changes its managers or its
+   * participants, with a {@link org.exoplatform.task.service.ProjectPayload}
+   * as data. It is broadcast before the commit, inside the update's
+   * transaction and on the writer's thread, under the same conditions as
+   * {@link #TASK_PROJECT_CHANGED}: the change may still roll back, and a
+   * listener whose failure must roll it back writes in a
+   * {@code @ContainerTransactional(atomic = true)} method.
+   */
+  public static final String           PROJECT_MEMBERS_UPDATED                         = "exo.project.membersUpdated";
+
+  /**
    * Broadcast once per project removal, with the removed project id as source
    * and a {@link org.exoplatform.task.service.TasksRemovedPayload} as data,
    * instead of a {@link #TASK_DELETED} per task.

@@ -151,6 +151,9 @@ import lombok.EqualsAndHashCode;
 @NamedQuery(name = "Task.countTaskStatusByProject",
         query = "SELECT m.status.name AS name, COUNT(m) AS total FROM TaskTask AS m where m.status.project.id = :projectId and m.completed = false GROUP BY m.status.name ORDER BY m.status.name ASC")
 
+@NamedQuery(name = "Task.markCompleted",
+        query = "UPDATE TaskTask t SET t.completed = true WHERE t.completed = false AND t.id IN (:taskIds)")
+
 @NamedQuery(name = "Task.getByStatus",
         query = "SELECT t FROM TaskTask t  WHERE t.status.id = :statusid")
 

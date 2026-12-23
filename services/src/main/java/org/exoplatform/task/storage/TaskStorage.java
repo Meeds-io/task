@@ -108,6 +108,14 @@ public interface TaskStorage {
 
     void updateStatus(Status stOld, Status stNew);
 
+    /**
+     * Marks as completed the tasks still open among the given ones, in one
+     * statement.
+     *
+     * @param taskIds the task ids
+     */
+    void markCompleted(Collection<Long> taskIds);
+
     void updateTaskOrder(long currentTaskId, Status newStatus, long[] orders);
 
     Set<String> getCoworker(long taskid);

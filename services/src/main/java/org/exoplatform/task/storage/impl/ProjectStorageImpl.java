@@ -22,6 +22,7 @@ import org.exoplatform.services.security.Identity;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -63,6 +64,30 @@ public class ProjectStorageImpl implements ProjectStorage {
     @Override
     public ProjectDto getProject(Long projectId) throws EntityNotFoundException {
         return StorageUtil.projectToDto(daoHandler.getProjectHandler().find(projectId),this);
+    }
+
+    @Override
+    public List<ProjectDto> getProjects(Collection<Long> projectIds) {
+        return daoHandler.getProjectHandler()
+                         .findByIdsWithMembers(projectIds)
+                         .stream()
+                         .map(ProjectStorageImpl::toDtoWithMembers)
+                         .toList();
+    }
+
+    /**
+     * Maps a project read with its managers and participants, reading nothing
+     * more.
+     *
+     * @param project the project, both sets loaded, or null when the session
+     *          holds the project as it was created without them
+     * @return the project with copies of both sets, empty for a null one
+     */
+    private static ProjectDto toDtoWithMembers(Project project) {
+        ProjectDto projectDto = StorageUtil.projectToDto(project);
+        projectDto.setManager(new HashSet<>(CollectionUtils.emptyIfNull(project.getManager())));
+        projectDto.setParticipator(new HashSet<>(CollectionUtils.emptyIfNull(project.getParticipator())));
+        return projectDto;
     }
 
     @Override
