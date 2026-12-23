@@ -1102,7 +1102,7 @@ export default {
       this.labelsToAdd = [];
       this.oldTask = task;
       this.task = JSON.parse(JSON.stringify(task));
-      this.readEditable(this.task);
+      this.readRights(this.task);
       this.disposeCreation(previousCreation);
       this.taskTitle = this.task.title;
       this.taskDescription = this.task.description;
@@ -1129,25 +1129,28 @@ export default {
       this.$refs.addTaskDrawer.open();
     },
     /**
-     * Reads whether its reader may edit a saved task handed to the drawer
-     * without that answer: a task opened from a list or a board row, or from
-     * the card read, keeps the right that read carried, and is not read
-     * again. Until the card read answers, the task shows read-only, and the
-     * answer is applied only while the drawer still shows that task.
+     * Reads whether its reader may edit and comment on a saved task handed to
+     * the drawer without both answers: a task opened from a list or a board
+     * row, or from the card read, keeps the rights that read carried, and is
+     * not read again. Until the card read answers, the task and its comments
+     * show read-only, and the answers are applied only while the drawer still
+     * shows that task.
      *
      * @param {Object} task the task the drawer shows
      * @returns {void}
      */
-    readEditable(task) {
-      if (!task.id || task.editable === true || task.editable === false) {
+    readRights(task) {
+      if (!task.id || typeof task.editable === 'boolean' && typeof task.commentable === 'boolean') {
         return;
       }
       const taskId = task.id;
       this.$set(this.task, 'editable', null);
+      this.$set(this.task, 'commentable', null);
       this.$tasksService.getTaskById(taskId)
         .then(card => {
           if (this.task && this.task.id === taskId) {
             this.$set(this.task, 'editable', card.editable === true);
+            this.$set(this.task, 'commentable', card.commentable === true);
           }
         })
         .catch(() => {

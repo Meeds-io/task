@@ -65,6 +65,9 @@ public class TaskChangelogTest {
   /** The changeset indexing the labels' TASK_ID. */
   public static final String LABELS_INDEX    = "7.3.0-exo-92610-02";
 
+  /** The changeset indexing the comments' TASK_ID (EXO-96555). */
+  public static final String COMMENTS_INDEX  = "7.3.0-exo-96555-01";
+
   /**
    * Every registered changelog exists, and the 7.3.0 one runs after 7.2.0, so
    * that the platform applies it at all.
@@ -83,8 +86,9 @@ public class TaskChangelogTest {
 
   /**
    * On HSQLDB the whole changelog applies, and the TASK_ID indexes are not
-   * added: HSQLDB indexes a foreign key's column itself, and the changesets
-   * name the engines that need them.
+   * added: HSQLDB indexes a foreign key's column itself. The coworkers' and
+   * labels' changesets do not name it; the comments' one finds that index and
+   * is marked as run.
    *
    * @throws Exception when a changelog fails
    */
@@ -97,6 +101,8 @@ public class TaskChangelogTest {
       assertFalse(recorded.toString(), recorded.containsKey(LABELS_INDEX));
       assertEquals(1, indexesOnTaskIdAlone(connection, "TASK_TASK_COWORKERS"));
       assertEquals(1, indexesOnTaskIdAlone(connection, "TASK_LABEL_TASK"));
+      assertEquals(recorded.toString(), "MARK_RAN", recorded.get(COMMENTS_INDEX));
+      assertEquals(1, indexesOnTaskIdAlone(connection, "TASK_COMMENTS"));
     }
   }
 
@@ -173,7 +179,9 @@ public class TaskChangelogTest {
   }
 
   /**
-   * MySQL receives no index: InnoDB already created one for each foreign key.
+   * MySQL receives no index on the coworkers and labels: InnoDB already
+   * created one for each foreign key. The comments' changeset checks that on
+   * the database, which {@link TaskChangelogIT} covers.
    *
    * @throws Exception when the SQL cannot be generated
    */
@@ -185,18 +193,19 @@ public class TaskChangelogTest {
   }
 
   /**
-   * Asserts the two {@code CREATE INDEX} statements.
+   * Asserts the three {@code CREATE INDEX} statements.
    *
    * @param sql the generated SQL, normalised
    */
   private void assertIndexesInSql(String sql) {
     assertTrue(sql, sql.contains(" INDEX IDX_TASK_TASK_COWORKERS_02 ON TASK_TASK_COWORKERS(TASK_ID)"));
     assertTrue(sql, sql.contains(" INDEX IDX_TASK_LABEL_TASK_02 ON TASK_LABEL_TASK(TASK_ID)"));
+    assertTrue(sql, sql.contains(" INDEX IDX_TASK_COMMENTS_01 ON TASK_COMMENTS(TASK_ID)"));
   }
 
   /**
    * Generates the 7.3.0 changelog's SQL for an engine, without a database:
-   * preconditions are not evaluated offline, so both statements are written.
+   * preconditions are not evaluated offline, so every statement is written.
    * The offline engine keeps the changesets it has written in a CSV history
    * (in the working directory by default), so each run gets an empty one of
    * its own: a shared one makes the second run write nothing.

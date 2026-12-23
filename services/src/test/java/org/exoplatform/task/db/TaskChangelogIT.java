@@ -19,6 +19,7 @@
 package org.exoplatform.task.db;
 
 import static org.exoplatform.task.db.TaskChangelogTest.CHANGELOG_7_3_0;
+import static org.exoplatform.task.db.TaskChangelogTest.COMMENTS_INDEX;
 import static org.exoplatform.task.db.TaskChangelogTest.COWORKERS_INDEX;
 import static org.exoplatform.task.db.TaskChangelogTest.LABELS_INDEX;
 import static org.junit.Assert.assertEquals;
@@ -55,8 +56,8 @@ import liquibase.resource.DirectoryResourceAccessor;
 
 /**
  * The task changelogs on real PostgreSQL 16, MySQL 8.0 and MariaDB 11.4 (run with
- * {@code -Prun-its}). On PostgreSQL, the plan of a card's coworker and label
- * lookups is read before and after the TASK_ID indexes, on a seeded volume;
+ * {@code -Prun-its}). On PostgreSQL, the plan of a card's coworker, label and
+ * comment lookups is read before and after the TASK_ID indexes, on a seeded volume;
  * on MySQL and MariaDB, the foreign-key index that makes them unnecessary is
  * checked. Oracle and SQL Server are not run: {@link TaskChangelogTest} checks
  * the index statements they would receive, not how they plan the lookups;
@@ -82,9 +83,12 @@ public class TaskChangelogIT {
   /** A card's labels, read by its id. */
   private static final String LABELS_OF_A_CARD      = "SELECT LABEL_ID FROM TASK_LABEL_TASK WHERE TASK_ID = 12345";
 
+  /** A card's comments, read by its id. */
+  private static final String COMMENTS_OF_A_CARD    = "SELECT COMMENT_ID FROM TASK_COMMENTS WHERE TASK_ID = 12345";
+
   /**
-   * On PostgreSQL the indexes are created, a card's coworkers and labels are
-   * then read through them instead of a sequential scan, and rolling the
+   * On PostgreSQL the indexes are created, a card's coworkers, labels and
+   * comments are then read through them instead of a sequential scan, and rolling the
    * changesets back brings the scans back.
    *
    * @throws Exception when the database cannot be reached
@@ -98,13 +102,15 @@ public class TaskChangelogIT {
         Map<String, String> recorded = TaskChangelogs.recorded(connection, CHANGELOG_7_3_0);
         assertEquals(recorded.toString(), "EXECUTED", recorded.get(COWORKERS_INDEX));
         assertEquals(recorded.toString(), "EXECUTED", recorded.get(LABELS_INDEX));
+        assertEquals(recorded.toString(), "EXECUTED", recorded.get(COMMENTS_INDEX));
 
         seed(connection);
         assertIndexed(connection);
 
-        TaskChangelogs.rollback(connection, CHANGELOG_7_3_0, 2);
+        TaskChangelogs.rollback(connection, CHANGELOG_7_3_0, 3);
         assertEquals("the seed outlives the rollback", 2 * CARDS, count(connection, "SELECT count(*) FROM TASK_TASK_COWORKERS"));
         assertEquals("the seed outlives the rollback", CARDS, count(connection, "SELECT count(*) FROM TASK_LABEL_TASK"));
+        assertEquals("the seed outlives the rollback", CARDS, count(connection, "SELECT count(*) FROM TASK_COMMENTS"));
         execute(connection, "ANALYZE");
         assertNotIndexed(connection);
 
@@ -131,20 +137,25 @@ public class TaskChangelogIT {
           }
         }
         execute(connection, "CREATE INDEX ADMIN_COWORKERS_TASK ON TASK_TASK_COWORKERS(TASK_ID)");
+        execute(connection, "CREATE INDEX ADMIN_COMMENTS_TASK ON TASK_COMMENTS(TASK_ID)");
         TaskChangelogs.update(connection, CHANGELOG_7_3_0);
 
         Map<String, String> recorded = TaskChangelogs.recorded(connection, CHANGELOG_7_3_0);
         assertEquals(recorded.toString(), "MARK_RAN", recorded.get(COWORKERS_INDEX));
         assertEquals(recorded.toString(), "EXECUTED", recorded.get(LABELS_INDEX));
+        assertEquals(recorded.toString(), "MARK_RAN", recorded.get(COMMENTS_INDEX));
         assertEquals(1, count(connection, "SELECT count(*) FROM pg_indexes WHERE tablename = 'task_task_coworkers'"
+            + " AND indexdef LIKE '%(task_id)'"));
+        assertEquals(1, count(connection, "SELECT count(*) FROM pg_indexes WHERE tablename = 'task_comments'"
             + " AND indexdef LIKE '%(task_id)'"));
       }
     }
   }
 
   /**
-   * On MySQL the changesets do not run: InnoDB already holds one index leading
-   * on TASK_ID for each table's foreign key.
+   * On MySQL no index is added: InnoDB already holds one index leading on
+   * TASK_ID for each table's foreign key. The comments' changeset, which names
+   * MySQL, finds it and is marked as run.
    *
    * @throws Exception when the database cannot be reached
    */
@@ -159,6 +170,8 @@ public class TaskChangelogIT {
         assertFalse(recorded.toString(), recorded.containsKey(LABELS_INDEX));
         assertEquals(1, mysqlIndexesLeadingOnTaskId(connection, "TASK_TASK_COWORKERS"));
         assertEquals(1, mysqlIndexesLeadingOnTaskId(connection, "TASK_LABEL_TASK"));
+        assertEquals(recorded.toString(), "MARK_RAN", recorded.get(COMMENTS_INDEX));
+        assertEquals(1, mysqlIndexesLeadingOnTaskId(connection, "TASK_COMMENTS"));
       }
     }
   }
@@ -360,8 +373,8 @@ public class TaskChangelogIT {
   }
 
   /**
-   * On MariaDB, which Liquibase names apart from MySQL, the changesets do not
-   * run either: InnoDB holds one index leading on TASK_ID for each table's
+   * On MariaDB, which Liquibase names apart from MySQL, no index is
+   * added either: InnoDB holds one index leading on TASK_ID for each table's
    * foreign key there too.
    *
    * @throws Exception when the database cannot be reached
@@ -377,13 +390,15 @@ public class TaskChangelogIT {
         assertFalse(recorded.toString(), recorded.containsKey(LABELS_INDEX));
         assertEquals(1, mysqlIndexesLeadingOnTaskId(connection, "TASK_TASK_COWORKERS"));
         assertEquals(1, mysqlIndexesLeadingOnTaskId(connection, "TASK_LABEL_TASK"));
+        assertEquals(recorded.toString(), "MARK_RAN", recorded.get(COMMENTS_INDEX));
+        assertEquals(1, mysqlIndexesLeadingOnTaskId(connection, "TASK_COMMENTS"));
       }
     }
   }
 
   /**
    * Seeds one board, ten labels and {@link #CARDS} cards, each with two of
-   * fifty coworkers and one label, then refreshes the planner's statistics.
+   * fifty coworkers, one label and one comment, then refreshes the planner's statistics.
    *
    * @param connection the PostgreSQL database
    * @throws SQLException when a statement fails
@@ -400,11 +415,13 @@ public class TaskChangelogIT {
         + " UNION ALL SELECT n, 'user' || ((n + 7) % 50) FROM generate_series(1, " + CARDS + ") n");
     execute(connection, "INSERT INTO TASK_LABEL_TASK (LABEL_ID, TASK_ID)"
         + " SELECT 1 + (n % 10), n FROM generate_series(1, " + CARDS + ") n");
+    execute(connection, "INSERT INTO TASK_COMMENTS (COMMENT_ID, AUTHOR, CMT, TASK_ID)"
+        + " SELECT n, 'user' || (n % 50), 'Comment ' || n, n FROM generate_series(1, " + CARDS + ") n");
     execute(connection, "ANALYZE");
   }
 
   /**
-   * Asserts that a card's coworkers and labels are read through the TASK_ID
+   * Asserts that a card's coworkers, labels and comments are read through the TASK_ID
    * indexes, with no sequential scan. A condition on the coworkers that
    * PostgreSQL can hash (an EXISTS correlated by TASK_ID equality under an
    * OR) is planned once through the COWORKER index and needs neither; the
@@ -416,6 +433,7 @@ public class TaskChangelogIT {
   private void assertIndexed(Connection connection) throws SQLException {
     assertPlan(connection, COWORKERS_OF_A_CARD, "idx_task_task_coworkers_02", "Seq Scan on task_task_coworkers");
     assertPlan(connection, LABELS_OF_A_CARD, "idx_task_label_task_02", "Seq Scan on task_label_task");
+    assertPlan(connection, COMMENTS_OF_A_CARD, "idx_task_comments_01", "Seq Scan on task_comments");
   }
 
   /**
@@ -430,6 +448,8 @@ public class TaskChangelogIT {
     assertTrue(coworkers, coworkers.contains("Seq Scan on task_task_coworkers"));
     String labels = plan(connection, LABELS_OF_A_CARD);
     assertFalse(labels, labels.contains("idx_task_label_task_02"));
+    String comments = plan(connection, COMMENTS_OF_A_CARD);
+    assertTrue(comments, comments.contains("Seq Scan on task_comments"));
   }
 
   /**
