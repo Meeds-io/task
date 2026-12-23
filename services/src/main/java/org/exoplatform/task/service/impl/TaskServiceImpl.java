@@ -468,6 +468,11 @@ public class TaskServiceImpl implements TaskService {
     }
 
     @Override
+    public List<Object[]> countTaskStatusByProjects(List<Long> projectIds) {
+        return taskStorage.countTaskStatusByProjects(projectIds);
+    }
+
+    @Override
     public TasksList filterTasks(String query, long projectId, String keyword, List<Long> labels, TaskUtil.DUE dueDate, Priority priority, List<String> assignees, List<String> coworker, List<String> watchers, Long labelId, Long statusId, Identity currIdentity, String dueCategory, String space_group_id , TimeZone userTimezone, boolean isShowCompleted, boolean advanceSearch, boolean noProjPermission, boolean noLblPermission, String orderBy, String groupBy, int offset, int limit) throws Exception {
 
         List<String> defOrders;

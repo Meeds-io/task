@@ -18,6 +18,7 @@
  */
 package org.exoplatform.task.dao.jpa;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,10 @@ import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
 
 public class StatusDAOImpl extends CommonJPADAO<Status, Long> implements StatusHandler {
+
+  /** Columns only: loading the statuses would load each one's project. */
+  private static final String STATUSES_BY_PROJECTS_QUERY = "SELECT s.project.id, s.id, s.name, s.rank FROM TaskStatus s"
+      + " WHERE s.project.id IN (:projectIds) ORDER BY s.rank ASC";
 
   public StatusDAOImpl() {
   }
@@ -95,5 +100,14 @@ public class StatusDAOImpl extends CommonJPADAO<Status, Long> implements StatusH
     return cloneEntities(q.getResultList());
   }
 
-}
+  @Override
+  public List<Object[]> findStatusesByProjects(List<Long> projectIds) {
+    if (projectIds == null || projectIds.isEmpty()) {
+      return Collections.emptyList();
+    }
+    return getEntityManager().createQuery(STATUSES_BY_PROJECTS_QUERY, Object[].class)
+                             .setParameter("projectIds", projectIds)
+                             .getResultList();
+  }
 
+}

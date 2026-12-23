@@ -16,9 +16,9 @@
  */
 import { tasksConstants } from './tasksConstants';
 
-export function getProjectsList(spaceName, query, projectFilter, offset, limit, participatorParam) {
+export function getProjectsList(spaceName, query, projectFilter, offset, limit, participatorParam, cardParam) {
   document.dispatchEvent(new CustomEvent('displayTopBarLoading'));
-  return fetch(`${tasksConstants.PORTAL}/${tasksConstants.PORTAL_REST}/projects/projects?q=${query || ''}&spaceName=${spaceName || ''}&projectsFilter=${projectFilter || ''}&offset=${offset || 0}&limit=${limit|| 0}&participatorParam=${participatorParam|| false}`, {
+  return fetch(`${tasksConstants.PORTAL}/${tasksConstants.PORTAL_REST}/projects/projects?q=${query || ''}&spaceName=${spaceName || ''}&projectsFilter=${projectFilter || ''}&offset=${offset || 0}&limit=${limit|| 0}&participatorParam=${participatorParam|| false}&cardParam=${cardParam || false}`, {
     method: 'GET',
     credentials: 'include',
   }).then(resp => {
@@ -28,19 +28,6 @@ export function getProjectsList(spaceName, query, projectFilter, offset, limit, 
       return resp.json();
     }
   }).finally(() => document.dispatchEvent(new CustomEvent('hideTopBarLoading')));
-}
-
-export function getProjectStats(id) {
-  return fetch(`${tasksConstants.PORTAL}/${tasksConstants.PORTAL_REST}/projects/project/statistics/${id}`, {
-    method: 'GET',
-    credentials: 'include',
-  }).then(resp => {
-    if (!resp || !resp.ok) {
-      throw new Error('Response code indicates a server error', resp);
-    } else {
-      return resp.json();
-    }
-  });
 }
 
 export function getProject(id, participatorParam) {

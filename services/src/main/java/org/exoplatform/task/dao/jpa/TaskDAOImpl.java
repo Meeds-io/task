@@ -564,6 +564,20 @@ public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler
     }
 
     @Override
+    public List<Object[]> countTaskStatusByProjects(List<Long> projectIds) {
+        if (projectIds == null || projectIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // the grouped form of Task.countTaskStatusByProject, for several projects
+        String query = "SELECT m.status.project.id, m.status.name, COUNT(m)"
+                + " FROM TaskTask AS m WHERE m.status.project.id IN (:projectIds) AND m.completed = false"
+                + " GROUP BY m.status.project.id, m.status.name";
+        return getEntityManager().createQuery(query, Object[].class)
+                .setParameter("projectIds", projectIds)
+                .getResultList();
+    }
+
+    @Override
     public List<Long> getAllIds(int offset, int limit) {
       TypedQuery<Long> query = getEntityManager().createNamedQuery("Task.getAllIds", Long.class);
       query.setFirstResult(offset);
