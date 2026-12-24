@@ -19,6 +19,8 @@
 package org.exoplatform.task.service;
 
 
+import org.exoplatform.commons.exception.ObjectNotFoundException;
+import org.exoplatform.services.security.Identity;
 import org.exoplatform.task.dto.ProjectDto;
 import org.exoplatform.task.dto.StatusDto;
 import org.exoplatform.task.exception.EntityNotFoundException;
@@ -62,15 +64,170 @@ public interface StatusService {
      */
     List<StatusDto> getStatuses(long projectId);
 
+    /**
+     * Create a status at the end of the given project, unless one already
+     * carries that name. The caller checks that the user can edit the project.
+     *
+     * @param project The project.
+     * @param status The name of the new status.
+     * @return The status of the project carrying that name.
+     */
     StatusDto createStatus(ProjectDto project, String status);
 
+    /**
+     * Create a status of the given project at a rank. The caller checks that
+     * the user can edit the project.
+     *
+     * @param project The project.
+     * @param status The name of the new status.
+     * @param rank The rank of the new status.
+     * @return The new status.
+     * @throws NotAllowedOperationOnEntityException when the name is already used
+     *           in the project.
+     * @deprecated since 8.0, for removal. Use
+     *             {@link #addStatuses(List, Identity)}, which checks the right.
+     */
+    @Deprecated(since = "8.0", forRemoval = true)
     StatusDto createStatus(ProjectDto project, String status, int rank) throws NotAllowedOperationOnEntityException;
 
-    void removeStatus(long statusId) throws EntityNotFoundException, NotAllowedOperationOnEntityException, Exception;
+    /**
+     * Delete a status, moving its tasks to a neighbouring one. The caller checks
+     * that the user can edit the project.
+     *
+     * @param statusId The status id.
+     * @deprecated since 8.0, for removal. Use
+     *             {@link #removeStatus(long, Identity)}, which checks the right.
+     */
+    @Deprecated(since = "8.0", forRemoval = true)
+    void removeStatus(long statusId) throws Exception;
 
+    /**
+     * Rename a status. The caller checks that the user can edit the project.
+     *
+     * @param statusId The status id.
+     * @param statusName The new name.
+     * @return The renamed status.
+     * @deprecated since 8.0, for removal. Use
+     *             {@link #updateStatus(long, String, Identity)}, which checks
+     *             the right.
+     */
+    @Deprecated(since = "8.0", forRemoval = true)
     StatusDto updateStatus(long statusId, String statusName) throws EntityNotFoundException, NotAllowedOperationOnEntityException;
 
-    StatusDto updateStatus(StatusDto statusDto) throws EntityNotFoundException, NotAllowedOperationOnEntityException;
+    /**
+     * Write the name and the rank of the status named by the given one, which
+     * stays in its project. The caller checks that the user can edit the
+     * project.
+     *
+     * @param status The status id, with its name and rank.
+     * @return The written status.
+     * @deprecated since 8.0, for removal. Use
+     *             {@link #moveStatuses(List, Identity)} or
+     *             {@link #updateStatus(long, String, Identity)}, which check the
+     *             right.
+     */
+    @Deprecated(since = "8.0", forRemoval = true)
+    StatusDto updateStatus(StatusDto status) throws EntityNotFoundException, NotAllowedOperationOnEntityException;
 
+    /**
+     * Return the <code>Status</code> with given <code>statusId</code> to a user
+     * who can view its project.
+     *
+     * @param statusId The status id.
+     * @param identity The user reading the status.
+     * @return The status of the given statusId.
+     * @throws ObjectNotFoundException when the status does not exist or the
+     *           user can't view its project.
+     */
+    StatusDto getStatus(long statusId, Identity identity) throws ObjectNotFoundException;
+
+    /**
+     * Create a status at the end of a project. The columns of a project are
+     * changed by those who can edit it.
+     *
+     * @param projectId The project id.
+     * @param statusName The name of the new status.
+     * @param identity The user creating the status.
+     * @return The status of the project carrying that name.
+     * @throws ObjectNotFoundException when the project does not exist.
+     * @throws IllegalAccessException when the user can't edit the project.
+     * @throws IllegalArgumentException when the name is blank.
+     */
+    StatusDto createStatus(long projectId, String statusName, Identity identity) throws ObjectNotFoundException,
+                                                                                 IllegalAccessException;
+
+    /**
+     * Add statuses to a project. The list holds the statuses of one project, the
+     * one named by its first entry: an entry without id is created with its name
+     * and rank, and an entry whose rank changes takes its name and rank. The
+     * columns of a project are changed by those who can edit it. The whole list
+     * is checked before the first write, then written in one transaction.
+     *
+     * @param statuses The statuses of the project.
+     * @param identity The user adding the statuses.
+     * @throws ObjectNotFoundException when the project or a status of the list
+     *           does not exist.
+     * @throws IllegalAccessException when the user can't edit the project.
+     * @throws IllegalArgumentException when the list is invalid, with a message
+     *           code.
+     * @throws NotAllowedOperationOnEntityException when a name is already used
+     *           in the project.
+     */
+    void addStatuses(List<StatusDto> statuses, Identity identity) throws ObjectNotFoundException,
+                                                                 IllegalAccessException,
+                                                                 EntityNotFoundException,
+                                                                 NotAllowedOperationOnEntityException;
+
+    /**
+     * Change the order of the statuses of a project: every entry of the list
+     * names an existing status of the project of the first one, and an entry
+     * whose rank changes takes its name and rank. The columns of a project are
+     * changed by those who can edit it. The whole list is checked before the
+     * first write, then written in one transaction.
+     *
+     * @param statuses The statuses of the project, with their new ranks.
+     * @param identity The user moving the statuses.
+     * @throws ObjectNotFoundException when the project or a status of the list
+     *           does not exist.
+     * @throws IllegalAccessException when the user can't edit the project.
+     * @throws IllegalArgumentException when the list is invalid, with a message
+     *           code.
+     * @throws NotAllowedOperationOnEntityException when a name is already used
+     *           in the project.
+     */
+    void moveStatuses(List<StatusDto> statuses, Identity identity) throws ObjectNotFoundException,
+                                                                  IllegalAccessException,
+                                                                  EntityNotFoundException,
+                                                                  NotAllowedOperationOnEntityException;
+
+    /**
+     * Rename a status. The columns of a project are changed by those who can
+     * edit it.
+     *
+     * @param statusId The status id.
+     * @param statusName The new name.
+     * @param identity The user renaming the status.
+     * @return The renamed status.
+     * @throws ObjectNotFoundException when the status does not exist.
+     * @throws IllegalAccessException when the user can't edit the project of the
+     *           status.
+     * @throws IllegalArgumentException when the name is blank.
+     */
+    StatusDto updateStatus(long statusId, String statusName, Identity identity) throws ObjectNotFoundException,
+                                                                                IllegalAccessException,
+                                                                                EntityNotFoundException,
+                                                                                NotAllowedOperationOnEntityException;
+
+    /**
+     * Delete a status, moving its tasks to a neighbouring one. The user needs
+     * the right to edit the project of the status.
+     *
+     * @param statusId The status id.
+     * @param identity The user deleting the status.
+     * @throws ObjectNotFoundException when the status does not exist.
+     * @throws IllegalAccessException when the user can't edit the project of the
+     *           status.
+     */
+    void removeStatus(long statusId, Identity identity) throws ObjectNotFoundException, IllegalAccessException, Exception;
 
 }
