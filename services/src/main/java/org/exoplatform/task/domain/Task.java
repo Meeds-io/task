@@ -113,16 +113,6 @@ import lombok.EqualsAndHashCode;
             "WHERE ta.completed = false " +
             "AND ta.assignee = :userName ")
 
- @NamedQuery(name = "Task.getWatchedTasks",
-    query = "SELECT ta FROM TaskTask ta " +
-            "WHERE ta.completed = false " +
-            "AND :userName in (select wa FROM ta.watcher wa) ")
-
- @NamedQuery(name = "Task.countWatchedTasks",
-    query = "SELECT COUNT(ta)  FROM TaskTask ta " +
-            "WHERE ta.completed = false " +
-            "AND :userName in (select wa FROM ta.watcher wa) ")
-
 @NamedQuery(name = "Task.getOverdueTasks",
     query = "SELECT ta FROM TaskTask ta " +
             "WHERE ta.completed = false " +

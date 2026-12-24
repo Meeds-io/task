@@ -23,6 +23,7 @@ import static org.exoplatform.task.dao.condition.Conditions.TASK_MANAGER;
 import static org.exoplatform.task.dao.condition.Conditions.TASK_MENTIONED_USERS;
 import static org.exoplatform.task.dao.condition.Conditions.TASK_PARTICIPATOR;
 import static org.exoplatform.task.dao.condition.Conditions.TASK_PROJECT;
+import static org.exoplatform.task.dao.condition.Conditions.TASK_WATCHER;
 
 import java.util.*;
 
@@ -365,7 +366,9 @@ public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler
       path = join == null ? root.get(field) : join.get(field);      
     }
     
-    if (TASK_COWORKER.equals(field)) {
+    // Hibernate 7 refuses an "in" or a comparison on a collection that is not
+    // joined: a new condition on an element collection of Task is added here
+    if (TASK_COWORKER.equals(field) || TASK_WATCHER.equals(field)) {
       path = root.join(field, JoinType.LEFT);
     }
     
@@ -401,27 +404,6 @@ public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler
         Long result = query.getSingleResult();
         return result == null ? 0 : result;
     }
-
-
-    @Override
-    public List<Task> getWatchedTasks(String user, int limit) {
-        Query query = getEntityManager().createNamedQuery("Task.getWatchedTasks", Task.class);
-        query.setParameter("userName", user);
-        if (limit > 0) {
-            query.setMaxResults(limit);
-        }
-        return cloneEntities(query.getResultList());
-    }
-
-
-    @Override
-    public Long countWatchedTasks(String user) {
-        TypedQuery<Long> query = getEntityManager().createNamedQuery("Task.countWatchedTasks", Long.class);
-        query.setParameter("userName", user);
-        Long result = query.getSingleResult();
-        return result == null ? 0 : result;
-    }
-
 
 
     @Override

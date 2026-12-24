@@ -221,18 +221,6 @@ public class TaskStorageImpl implements TaskStorage {
 
 
     @Override
-    public List<TaskDto> getWatchedTasks(String user, int limit) {
-        List<Task> taskEntities = daoHandler.getTaskHandler().getWatchedTasks(user, limit);
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
-    }
-
-    @Override
-    public Long countWatchedTasks(String user) {
-        return daoHandler.getTaskHandler().countWatchedTasks(user);
-    }
-
-
-    @Override
     public List<TaskDto> getCollaboratedTasks(String user, int limit) {
         List<Task> taskEntities = daoHandler.getTaskHandler().getCollaboratedTasks(user, limit);
         return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
