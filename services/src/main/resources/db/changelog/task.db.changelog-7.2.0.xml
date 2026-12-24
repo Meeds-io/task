@@ -58,4 +58,105 @@
                   newColumnName="CREATED_TIME"
                   columnDataType="TIMESTAMP" />
   </changeSet>
+  <!-- MySQL and HSQLDB index a foreign key by themselves, PostgreSQL doesn't -->
+  <changeSet id="7.2.0-exo-98222-01" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_COMMENTS" columnNames="TASK_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_COMMENTS" indexName="IDX_TASK_COMMENTS_01">
+      <column name="TASK_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
+  <changeSet id="7.2.0-exo-98222-02" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_COMMENTS" columnNames="PARENT_COMMENT_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_COMMENTS" indexName="IDX_TASK_COMMENTS_02">
+      <column name="PARENT_COMMENT_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
+  <changeSet id="7.2.0-exo-98222-03" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_COMMENT_MENTIONED_USERS" columnNames="COMMENT_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_COMMENT_MENTIONED_USERS" indexName="IDX_TASK_CMT_MENTIONED_01">
+      <column name="COMMENT_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
+  <changeSet id="7.2.0-exo-98222-04" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_CHANGE_LOGS" columnNames="TASK_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_CHANGE_LOGS" indexName="IDX_TASK_CHANGE_LOGS_01">
+      <column name="TASK_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
+  <changeSet id="7.2.0-exo-98222-05" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_LABEL_TASK" columnNames="TASK_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_LABEL_TASK" indexName="IDX_TASK_LABEL_TASK_01">
+      <column name="TASK_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
+  <changeSet id="7.2.0-exo-98222-06" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_TASK_COWORKERS" columnNames="TASK_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_TASK_COWORKERS" indexName="IDX_TASK_TASK_COWORKERS_02">
+      <column name="TASK_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
+  <changeSet id="7.2.0-exo-98222-07" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_TASK_WATCHERS" columnNames="TASK_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_TASK_WATCHERS" indexName="IDX_TASK_TASK_WATCHERS_02">
+      <column name="TASK_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
+  <changeSet id="7.2.0-exo-98222-08" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_TASKS" columnNames="STATUS_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_TASKS" indexName="IDX_TASK_TASKS_04">
+      <column name="STATUS_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
+  <changeSet id="7.2.0-exo-98222-09" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_PROJECT_MANAGERS" columnNames="PROJECT_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_PROJECT_MANAGERS" indexName="IDX_TASK_PROJECT_MANAGERS_02">
+      <column name="PROJECT_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
+  <changeSet id="7.2.0-exo-98222-10" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_PROJECT_PARTICIPATORS" columnNames="PROJECT_ID" />
+      </not>
+    </preConditions>
+    <createIndex tableName="TASK_PROJECT_PARTICIPATORS" indexName="IDX_TASK_PARTICIPATORS_02">
+      <column name="PROJECT_ID" type="BIGINT" />
+    </createIndex>
+  </changeSet>
 </databaseChangeLog>
