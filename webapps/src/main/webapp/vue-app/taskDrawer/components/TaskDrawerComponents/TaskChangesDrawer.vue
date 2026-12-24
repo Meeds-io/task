@@ -41,7 +41,7 @@
                 align-top />
               <div class="d-flex" v-sanitized-html="renderChangeHTML(item)"></div>
             </div>
-            <div>
+            <div v-if="item.createdTime">
               <div class="dateTime caption px-10 my-n3">
                 <date-format :value="item.createdTime" :format="dateTimeFormat" />
               </div>

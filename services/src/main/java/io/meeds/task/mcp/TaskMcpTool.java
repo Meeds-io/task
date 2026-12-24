@@ -35,6 +35,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -2279,7 +2280,8 @@ public class TaskMcpTool implements McpToolPlugin {
                                                           .toList();
       taskLogs = new ArrayList<>(taskLogs);
       taskLogs.addAll(commentTaskLogs);
-      Collections.sort(taskLogs, (l1, l2) -> l1.getActionDate().compareTo(l2.getActionDate()));
+      // an entry without a date was recorded before the upgrade to 7.2
+      Collections.sort(taskLogs, Comparator.comparing(TaskChangeLog::getActionDate, Comparator.nullsFirst(Comparator.naturalOrder())));
     }
     return taskLogs;
   }
@@ -2626,7 +2628,9 @@ public class TaskMcpTool implements McpToolPlugin {
   private Date getLastUpdateDate(TaskDto task) {
     Date lastUpdateDate = task.getCreatedTime();
     List<ChangeLogEntry> taskLogs = taskService.getTaskLogs(task.getId(), 0, 1);
-    if (CollectionUtils.isNotEmpty(taskLogs)) {
+    // the dated entries come first: a latest entry without a date means that
+    // none has one
+    if (CollectionUtils.isNotEmpty(taskLogs) && taskLogs.get(0).getCreatedTime() > 0) {
       lastUpdateDate = new Date(taskLogs.get(0).getCreatedTime());
     }
     CommentDto lastComment = commentService.getLastComment(task.getId());

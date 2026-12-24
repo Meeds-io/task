@@ -1005,7 +1005,34 @@ public class TestTaskDAO extends AbstractTest {
     logs = logHandler.findTaskLogs(task.getId());
     Assert.assertEquals(1,  ListUtil.getSize(logs));
   }
-  
+
+  /**
+   * The history of a task gives its dated entries first, the latest one
+   * leading, then those without a date, which an upgrade to 7.2 left so, and
+   * never drops one between two pages. Mutants: the order by date alone; no
+   * order by id.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void testTaskLogsWithoutADateComeLast() throws Exception { // NOSONAR
+    Task task = newTaskInstance("Task 1", "", null);
+    tDAO.create(task);
+    TaskLogHandler logHandler = daoHandler.getTaskLogHandler();
+    ChangeLog undatedFirst = createLog(logHandler, task, "created", null);
+    ChangeLog older = createLog(logHandler, task, "edit_title", "2026-09-01T00:00:00Z");
+    ChangeLog undatedLast = createLog(logHandler, task, "edit_title", null);
+    ChangeLog newer = createLog(logHandler, task, "edit_title", "2026-09-20T00:00:00Z");
+
+    List<Long> expected = List.of(newer.getId(), older.getId(), undatedLast.getId(), undatedFirst.getId());
+    ListAccess<ChangeLog> logs = logHandler.findTaskLogs(task.getId());
+    Assert.assertEquals(expected, Arrays.stream(logs.load(0, 4)).map(ChangeLog::getId).toList());
+    Assert.assertEquals(expected.subList(0, 3), Arrays.stream(logs.load(0, 3)).map(ChangeLog::getId).toList());
+    Assert.assertEquals(expected.subList(3, 4), Arrays.stream(logs.load(3, 1)).map(ChangeLog::getId).toList());
+    Assert.assertTrue(undatedFirst.compareTo(older) < 0);
+    Assert.assertEquals(0, undatedFirst.compareTo(undatedLast));
+  }
+
   /**
    * The change log entries of several tasks since a date come from one
    * query, the earlier ones left out, and the latest entry before the date
@@ -1061,7 +1088,7 @@ public class TestTaskDAO extends AbstractTest {
     log.setTask(task);
     log.setAuthor("root");
     log.setActionName(actionName);
-    log.setCreatedTime(Date.from(Instant.parse(date)));
+    log.setCreatedTime(date == null ? null : Date.from(Instant.parse(date)));
     return logHandler.create(log);
   }
 
