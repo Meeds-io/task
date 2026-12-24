@@ -37,6 +37,16 @@ public interface CommentStorage {
 
   int countComments(long taskId);
 
+  /**
+   * Counts the comments of several tasks at once, replies not counted, as
+   * {@link #countComments(long)} does. It checks no access: give it only the
+   * identifiers of the tasks that a list returns to its user.
+   *
+   * @param taskIds the tasks
+   * @return the number of comments of each of them that has any
+   */
+  Map<Long, Integer> countCommentsByTaskIds(Collection<Long> taskIds);
+
   CommentDto addComment(TaskDto task, String username, String commentText) throws EntityNotFoundException;
 
   CommentDto addComment(TaskDto task, long parentCommentId, String username, String comment) throws EntityNotFoundException;

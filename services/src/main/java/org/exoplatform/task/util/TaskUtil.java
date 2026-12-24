@@ -306,10 +306,10 @@ public final class TaskUtil {
   }
 
 
-  public static Map<GroupKey, List<TaskEntity>> groupTasks(List<TaskEntity> tasks, String groupBy, Identity userId, TimeZone userTimezone, LabelService labelService, UserService userService) throws EntityNotFoundException {
+  public static Map<GroupKey, List<TaskEntity>> groupTasks(List<TaskEntity> tasks, String groupBy, Identity userId, TimeZone userTimezone, UserService userService) throws EntityNotFoundException {
     Map<GroupKey, List<TaskEntity>> maps = new TreeMap<GroupKey, List<TaskEntity>>();
     for(TaskEntity task : tasks) {
-      for (GroupKey key : getGroupName(task, groupBy, userId, userTimezone, labelService, userService)) {
+      for (GroupKey key : getGroupName(task, groupBy, userId, userTimezone, userService)) {
         List<TaskEntity> list = maps.entrySet().stream()
           .filter(group -> group.getKey().getName().equals(key.getName()))
           .map(Map.Entry::getValue)
@@ -345,7 +345,7 @@ public final class TaskUtil {
     }
   }
 
-  private static GroupKey[] getGroupName(TaskEntity task, String groupBy, Identity userId, TimeZone userTimezone, LabelService labelService, UserService userService) throws EntityNotFoundException {
+  private static GroupKey[] getGroupName(TaskEntity task, String groupBy, Identity userId, TimeZone userTimezone, UserService userService) throws EntityNotFoundException {
     if("project".equalsIgnoreCase(groupBy)) {
       StatusDto s = task.getStatus();
       if(s == null) {
@@ -394,7 +394,7 @@ public final class TaskUtil {
       return new GroupKey[] {new GroupKey(DateUtil.getDueDateLabel(calendar), dueDate, calendar == null ? Integer.MAX_VALUE : (int)calendar.getTimeInMillis())};
 
     } else if (TaskUtil.LABEL.equalsIgnoreCase(groupBy)&&(task.getStatus()!=null && task.getStatus().getProject()!=null)) {
-      List<LabelDto> labels = labelService.findLabelsByTask(task.getTask(), task.getStatus().getProject().getId(),userId,0,-1);
+      List<LabelDto> labels = task.getLabels();
       if (labels.isEmpty()) {
         return new GroupKey[] {new GroupKey("No Label", null, Integer.MAX_VALUE)};
       } else {

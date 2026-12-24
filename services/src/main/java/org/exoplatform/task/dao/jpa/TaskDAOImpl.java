@@ -26,6 +26,8 @@ import static org.exoplatform.task.dao.condition.Conditions.TASK_PROJECT;
 
 import java.util.*;
 
+import org.apache.commons.collections4.ListUtils;
+
 import jakarta.persistence.*;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -59,7 +61,51 @@ public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler
 
   private static final String OPEN_COWORKER_TASK_IDS  = COWORKER_TASK_IDS + " AND t.completed = false";
 
+  private static final String TASKS_BY_IDS            = "SELECT t FROM TaskTask t WHERE t.id IN (:taskIds)";
+
+  private static final String STATUSES_WITH_PROJECT   =
+                                                    "SELECT s FROM TaskStatus s LEFT JOIN FETCH s.project p"
+                                                        + " LEFT JOIN FETCH p.parent WHERE s.id IN (:statusIds)";
+
   public TaskDAOImpl() {
+  }
+
+  @Override
+  public List<Task> findTasksByIds(Collection<Long> taskIds) {
+    List<Task> tasks = new ArrayList<>();
+    for (List<Long> batch : ListUtils.partition(taskIds.stream().distinct().toList(), IN_BATCH_SIZE)) {
+      tasks.addAll(getEntityManager().createQuery(TASKS_BY_IDS, Task.class).setParameter("taskIds", batch).getResultList());
+    }
+    return cloneEntities(tasks);
+  }
+
+  @Override
+  protected <E> List<E> cloneEntities(List<E> list) {
+    if (list != null) {
+      prefetch(list.stream().filter(Task.class::isInstance).map(Task.class::cast).toList());
+    }
+    return super.cloneEntities(list);
+  }
+
+  /**
+   * Loads in one query the statuses of the tasks with their project and parent
+   * project, which the clones would read status by status. The identifiers of
+   * the statuses are read without loading them. The coworkers and watchers are
+   * loaded in batches when the clones read them.
+   */
+  @Override
+  protected void prefetch(List<Task> tasks) {
+    PersistenceUnitUtil persistenceUnit = getEntityManager().getEntityManagerFactory().getPersistenceUnitUtil();
+    List<Long> statusIds = tasks.stream()
+                                .filter(Objects::nonNull)
+                                .map(Task::getStatus)
+                                .filter(Objects::nonNull)
+                                .map(status -> (Long) persistenceUnit.getIdentifier(status))
+                                .distinct()
+                                .toList();
+    for (List<Long> batch : ListUtils.partition(statusIds, IN_BATCH_SIZE)) {
+      getEntityManager().createQuery(STATUSES_WITH_PROJECT, Status.class).setParameter("statusIds", batch).getResultList();
+    }
   }
 
   @Override

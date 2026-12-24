@@ -62,6 +62,9 @@ public abstract class CommonJPADAO<E, K extends Serializable> extends GenericDAO
    * the {@code ESCAPE} clause too.
    */
   static final char LIKE_ESCAPE = '!';
+
+  /** The largest number of values of one {@code IN} list. */
+  protected static final int IN_BATCH_SIZE = 1000;
   
   public Map<String, Class> clz = new ConcurrentHashMap<String, Class>();
   
@@ -74,6 +77,15 @@ public abstract class CommonJPADAO<E, K extends Serializable> extends GenericDAO
       result.add(cloned);
     }
     return result;
+  }
+
+  /**
+   * Does nothing by default; a DAO overrides it to load what its clones read.
+   *
+   * @param entities the entities of the list, not cloned yet
+   */
+  protected void prefetch(List<E> entities) {
+    // Nothing by default
   }
 
   protected <E> E cloneEntity(E e) {
@@ -191,7 +203,7 @@ public abstract class CommonJPADAO<E, K extends Serializable> extends GenericDAO
       
       TypedQuery<Tuple> selectQuery = em.createQuery(q);      
       final TypedQuery<Long> countQuery = buildCountQuery(em, query, clazz);
-      return new JPAQueryListAccess<>(clazz, countQuery, selectQuery);
+      return new JPAQueryListAccess<>(clazz, countQuery, selectQuery, this::prefetch);
     } finally {
       Thread.currentThread().setContextClassLoader(cl);
     }

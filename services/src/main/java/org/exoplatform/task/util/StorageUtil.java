@@ -18,13 +18,19 @@
  */
 package org.exoplatform.task.util;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
 
@@ -121,6 +127,24 @@ public final class StorageUtil{
     }
 
     public static TaskDto taskToDto(Task taskEntity, ProjectStorage projectStorage) {
+        return taskToDto(taskEntity, membersReader(projectStorage));
+    }
+
+    /**
+     * The list form of {@link #taskToDto(Task, ProjectStorage)}: the managers
+     * and participators of the tasks' projects are read once for the whole
+     * list. It checks no access: give it only the tasks that a list returns to
+     * its user.
+     */
+    public static List<TaskDto> tasksToDtos(List<Task> taskEntities, ProjectStorage projectStorage) {
+        Consumer<ProjectDto> setMembers = membersReadAtOnce(taskEntities.stream()
+                                                                        .filter(task -> task != null && task.getStatus() != null)
+                                                                        .map(task -> task.getStatus().getProject()),
+                                                            projectStorage);
+        return taskEntities.stream().map(task -> taskToDto(task, setMembers)).collect(Collectors.toList());
+    }
+
+    private static TaskDto taskToDto(Task taskEntity, Consumer<ProjectDto> setMembers) {
         if(taskEntity==null){
             return null;
         }
@@ -139,7 +163,7 @@ public final class StorageUtil{
         task.setAssignee(taskEntity.getAssignee());
         task.setCoworker(taskEntity.getCoworker());
         task.setWatcher(taskEntity.getWatcher());
-        task.setStatus(statusToDTO(taskEntity.getStatus(),projectStorage));
+        task.setStatus(statusToDTO(taskEntity.getStatus(), setMembers));
         task.setRank(taskEntity.getRank());
         task.setActivityId(taskEntity.getActivityId());
         task.setCompleted(taskEntity.isCompleted());
@@ -188,6 +212,10 @@ public final class StorageUtil{
     }
 
     public static StatusDto statusToDTO(Status status, ProjectStorage projectStorage) {
+        return statusToDTO(status, membersReader(projectStorage));
+    }
+
+    private static StatusDto statusToDTO(Status status, Consumer<ProjectDto> setMembers) {
         if(status==null){
             return null;
         }
@@ -195,7 +223,7 @@ public final class StorageUtil{
         statusDto.setId(status.getId());
         statusDto.setName(status.getName());
         statusDto.setRank(status.getRank());
-        statusDto.setProject(projectToDto(status.getProject(),projectStorage));
+        statusDto.setProject(projectToDto(status.getProject(), setMembers));
         return statusDto;
     }
 
@@ -231,20 +259,37 @@ public final class StorageUtil{
     }
 
     public static ProjectDto projectToDto(Project project, ProjectStorage projectStorage) {
-        if(project==null){
-            return null;
+        return projectToDto(project, membersReader(projectStorage));
+    }
+
+    private static ProjectDto projectToDto(Project project, Consumer<ProjectDto> setMembers) {
+        ProjectDto projectDto = projectToDto(project);
+        if (projectDto != null) {
+            setMembers.accept(projectDto);
+            projectDto.setParent(projectToDto(project.getParent(), setMembers));
         }
-        ProjectDto projectDto = new ProjectDto();
-        projectDto.setId(project.getId());
-        projectDto.setName(project.getName());
-        projectDto.setDescription(project.getDescription());
-        projectDto.setColor(project.getColor());
-        projectDto.setDueDate(project.getDueDate());
-        projectDto.setLastModifiedDate(project.getLastModifiedDate());
-        projectDto.setParticipator(projectStorage.getParticipator(project.getId()));
-        projectDto.setManager(projectStorage.getManager(project.getId()));
-        projectDto.setParent(projectToDto(project.getParent(),projectStorage));
         return projectDto;
+    }
+
+    /** Reads the members of each project on its own. */
+    private static Consumer<ProjectDto> membersReader(ProjectStorage projectStorage) {
+        return projectDto -> {
+            projectDto.setParticipator(projectStorage.getParticipator(projectDto.getId()));
+            projectDto.setManager(projectStorage.getManager(projectDto.getId()));
+        };
+    }
+
+    /** Reads the members of the projects and of their ancestors at once. */
+    private static Consumer<ProjectDto> membersReadAtOnce(Stream<Project> projects, ProjectStorage projectStorage) {
+        Set<Long> projectIds = projects.flatMap(project -> Stream.iterate(project, Objects::nonNull, Project::getParent))
+                                       .map(Project::getId)
+                                       .collect(Collectors.toSet());
+        Map<Long, Set<String>> participators = projectStorage.getParticipators(projectIds);
+        Map<Long, Set<String>> managers = projectStorage.getManagers(projectIds);
+        return projectDto -> {
+            projectDto.setParticipator(new HashSet<>(participators.getOrDefault(projectDto.getId(), Collections.emptySet())));
+            projectDto.setManager(new HashSet<>(managers.getOrDefault(projectDto.getId(), Collections.emptySet())));
+        };
     }
 
 
@@ -299,6 +344,42 @@ public final class StorageUtil{
     }
 
     public static LabelDto labelToDto(Label label, TaskDto task, Identity currentUser,ProjectStorage projectStorage) {
+        return labelToDto(label, task, currentUser, membersReader(projectStorage));
+    }
+
+    /**
+     * The list form of
+     * {@link #labelToDto(Label, TaskDto, Identity, ProjectStorage)}: the
+     * members of the labels' projects are read once for all the tasks. A task
+     * whose labels cannot be converted has none, as when they are read alone.
+     * It checks no access: give it only the tasks that a list returns to the
+     * user.
+     */
+    public static Map<Long, List<LabelDto>> labelsToDtos(List<TaskDto> tasks,
+                                                         Map<Long, List<Label>> labelsByTaskId,
+                                                         Identity currentUser,
+                                                         ProjectStorage projectStorage) {
+        Consumer<ProjectDto> setMembers = membersReadAtOnce(labelsByTaskId.values()
+                                                                          .stream()
+                                                                          .flatMap(List::stream)
+                                                                          .map(Label::getProject),
+                                                            projectStorage);
+        Map<Long, List<LabelDto>> labelDtos = new HashMap<>();
+        for (TaskDto task : tasks) {
+            try {
+                labelDtos.put(task.getId(),
+                              labelsByTaskId.getOrDefault(task.getId(), new ArrayList<>())
+                                            .stream()
+                                            .map(label -> labelToDto(label, task, currentUser, setMembers))
+                                            .collect(Collectors.toList()));
+            } catch (Exception e) {
+                LOG.debug("Labels of task {} cannot be read", task.getId(), e);
+            }
+        }
+        return labelDtos;
+    }
+
+    private static LabelDto labelToDto(Label label, TaskDto task, Identity currentUser, Consumer<ProjectDto> setMembers) {
         if(label==null){
             return null;
         }
@@ -306,7 +387,7 @@ public final class StorageUtil{
         labelDto.setId(label.getId());
         labelDto.setUsername(label.getUsername());
         labelDto.setName(label.getName());
-        labelDto.setProject(projectToDto(label.getProject(),projectStorage));
+        labelDto.setProject(projectToDto(label.getProject(), setMembers));
         labelDto.setColor(label.getColor());
         labelDto.setHidden(label.isHidden());
         labelDto.setCanEdit(labelDto.getProject().canEdit(currentUser)||task.getCreatedBy().equals(currentUser.getUserId()));

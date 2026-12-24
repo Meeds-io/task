@@ -19,7 +19,9 @@
 package org.exoplatform.task.dao.jpa;
 
 import java.lang.reflect.Array;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
@@ -30,13 +32,20 @@ public class JPAQueryListAccess<E> implements ListAccess<E> {
   private final Class<E> clazz;
   private final TypedQuery<Long> countQuery;
   private final TypedQuery<?> selectQuery;
+  private final Consumer<List<E>> prefetch;
 
   private long size = -1;
 
   public JPAQueryListAccess(Class<E> clazz, TypedQuery<Long> countQuery, TypedQuery<?> selectQuery) {
+    this(clazz, countQuery, selectQuery, entities -> {
+    });
+  }
+
+  JPAQueryListAccess(Class<E> clazz, TypedQuery<Long> countQuery, TypedQuery<?> selectQuery, Consumer<List<E>> prefetch) {
     this.clazz = clazz;
     this.countQuery = countQuery;
     this.selectQuery = selectQuery;
+    this.prefetch = prefetch;
   }
 
   @Override
@@ -49,9 +58,8 @@ public class JPAQueryListAccess<E> implements ListAccess<E> {
     }
     List<?> list = selectQuery.getResultList();
 
-    E[] e = (E[])Array.newInstance(clazz, list.size());
-    for (int i = 0; i < e.length; i++) {
-      Object obj = list.get(i);
+    List<E> entities = new ArrayList<>(list.size());
+    for (Object obj : list) {
       E entity = null;
       if (clazz.isInstance(obj)) {
         entity = (E) obj;
@@ -65,7 +73,13 @@ public class JPAQueryListAccess<E> implements ListAccess<E> {
           }
         }
       }
+      entities.add(entity);
+    }
+    prefetch.accept(entities);
 
+    E[] e = (E[])Array.newInstance(clazz, entities.size());
+    for (int i = 0; i < e.length; i++) {
+      E entity = entities.get(i);
       E clone = DAOHandlerJPAImpl.clone(entity);
       e[i] = clone != null ? clone : entity;
     }

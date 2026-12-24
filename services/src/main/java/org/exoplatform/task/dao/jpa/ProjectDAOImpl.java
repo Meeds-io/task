@@ -34,6 +34,7 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 
+import org.apache.commons.collections4.ListUtils;
 import org.apache.commons.lang3.StringUtils;
 
 import org.exoplatform.commons.utils.ListAccess;
@@ -49,6 +50,12 @@ import org.exoplatform.task.domain.UserSetting;
 public class ProjectDAOImpl extends CommonJPADAO<Project, Long> implements ProjectHandler {
 
   private static final Logger LOG = Logger.getLogger("ProjectDAOImpl");
+
+  private static final String MANAGERS_QUERY =
+      "SELECT p.id, m FROM TaskProject p INNER JOIN p.manager m WHERE p.id IN (:projectIds)";
+
+  private static final String PARTICIPATORS_QUERY =
+      "SELECT p.id, m FROM TaskProject p INNER JOIN p.participator m WHERE p.id IN (:projectIds)";
 
   /**
    * The projects, named by a membership or selected by identifier, that hold
@@ -378,6 +385,27 @@ public class ProjectDAOImpl extends CommonJPADAO<Project, Long> implements Proje
     TypedQuery<Project> query = getEntityManager().createNamedQuery("TaskProject.findProjectsByIDs", Project.class);
       query.setParameter("ids", ids);
       return query.getResultList();
+  }
+
+  @Override
+  public Map<Long, Set<String>> findManagers(Collection<Long> projectIds) {
+    return findMembers(MANAGERS_QUERY, projectIds);
+  }
+
+  @Override
+  public Map<Long, Set<String>> findParticipators(Collection<Long> projectIds) {
+    return findMembers(PARTICIPATORS_QUERY, projectIds);
+  }
+
+  private Map<Long, Set<String>> findMembers(String jpql, Collection<Long> projectIds) {
+    Map<Long, Set<String>> members = new HashMap<>();
+    for (List<Long> batch : ListUtils.partition(new ArrayList<>(projectIds), IN_BATCH_SIZE)) {
+      getEntityManager().createQuery(jpql, Object[].class)
+                        .setParameter("projectIds", batch)
+                        .getResultList()
+                        .forEach(row -> members.computeIfAbsent((Long) row[0], id -> new HashSet<>()).add((String) row[1]));
+    }
+    return members;
   }
 
   public <T> List<T> selectProjectField(ProjectQuery query, String fieldName) {

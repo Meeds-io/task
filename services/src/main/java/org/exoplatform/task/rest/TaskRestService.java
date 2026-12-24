@@ -282,11 +282,7 @@ public class TaskRestService implements ResourceContainer {
         tasks = tasks.stream().filter(t -> TaskUtil.hasViewPermission(taskService, t, currentId)).toList();
       }
       tasks.forEach(t -> transformHtml(t, currentId));
-      return Response.ok(new PaginatedTaskList(tasks.stream()
-                                                    .map(task -> getTaskDetails(task, currentId))
-                                                    .toList(),
-                                               tasksSize))
-                     .build();
+      return Response.ok(new PaginatedTaskList(getTasksDetails(tasks, currentId), tasksSize)).build();
     } catch (Exception e) {
       LOG.error("Can't Gets uncompleted tasks of the authenticated user", e);
       return Response.serverError().entity(e.getMessage()).build();
@@ -433,19 +429,14 @@ public class TaskRestService implements ResourceContainer {
       if (StringUtils.isNotBlank(groupBy)
           && !TaskUtil.DUEDATE.equalsIgnoreCase(groupBy)
           && !TaskUtil.NONE.equalsIgnoreCase(groupBy)) {
-        Map<GroupKey, List<TaskEntity>> groupTasks = TaskUtil.groupTasks(taskList.stream()
-                                                                                 .map(task -> getTaskDetails(task, currIdentity))
-                                                                                 .toList(),
+        Map<GroupKey, List<TaskEntity>> groupTasks = TaskUtil.groupTasks(getTasksDetails(taskList, currIdentity),
                                                                          groupBy,
                                                                          currIdentity,
                                                                          userTimezone,
-                                                                         labelService,
                                                                          userService);
         return Response.ok(new FiltreTaskList(groupTasks)).build();
       }
-      return Response.ok(new PaginatedTaskList(taskList.stream().map(task -> getTaskDetails(task, currIdentity)).toList(),
-                                               tasksSize))
-                     .build();
+      return Response.ok(new PaginatedTaskList(getTasksDetails(taskList, currIdentity), tasksSize)).build();
     } catch (Exception e) {
       LOG.error("Can't filter Tasks", e);
       return Response.serverError().entity(e.getMessage()).build();
@@ -486,17 +477,13 @@ public class TaskRestService implements ResourceContainer {
         tasks.forEach(t -> transformHtml(t, currentUser));
         JSONObject tasksSizeJsonObject = new JSONObject();
         if (returnDetails) {
-          tasksSizeJsonObject.put("tasks",
-                                  tasks.stream()
-                                       .map(task -> getTaskDetails(task, currentUser))
-                                       .toList());
+          tasksSizeJsonObject.put("tasks", getTasksDetails(tasks, currentUser));
         } else {
           tasksSizeJsonObject.put("tasks", tasks);
         }
         return Response.ok(tasksSizeJsonObject).build();
       } else if (returnDetails) {
-        return Response.ok(tasks.stream().map(task -> getTaskDetails(task, currentUser)).toList())
-                       .build();
+        return Response.ok(getTasksDetails(tasks, currentUser)).build();
       } else {
         tasks.forEach(t -> transformHtml(t, currentUser));
         return Response.ok(tasks).build();
@@ -1231,35 +1218,40 @@ public class TaskRestService implements ResourceContainer {
   }
 
 
-  private TaskEntity getTaskDetails(TaskDto task, Identity userIdentity) {
-
-    long taskId = task.getId();
-    int commentCount;
+  /**
+   * The details of the tasks of a list, the comment counts and the labels read
+   * once for the whole list. It checks no access: give it only the tasks that
+   * the list returns to the user.
+   */
+  private List<TaskEntity> getTasksDetails(List<TaskDto> tasks, Identity userIdentity) {
+    Map<Long, Integer> commentCounts = Collections.emptyMap();
     try {
-      commentCount = commentService.countComments(taskId);
+      commentCounts = commentService.countCommentsByTaskIds(tasks.stream().map(TaskDto::getId).toList());
     } catch (Exception e) {
-      LOG.warn("Error retrieving task '{}' comments count", taskId, e);
-      commentCount = 0;
+      LOG.warn("Error retrieving the comments count of tasks", e);
     }
-    TaskEntity taskEntity = new TaskEntity(task, commentCount);
-    transformHtml(task, userIdentity);
-    if (task.getStatus() != null && task.getStatus().getProject() != null) {
-      List<LabelDto> labels = new ArrayList<>();
-      try {
-        labels = labelService.findLabelsByTask(task, task.getStatus().getProject().getId(), userIdentity,0, -1);
-      } catch (Exception e) {
-        LOG.warn("Error retrieving task '{}' labels", taskId, e);
+    Map<Long, List<LabelDto>> labels = Collections.emptyMap();
+    try {
+      labels = labelService.findLabelsByTasks(tasks, userIdentity);
+    } catch (Exception e) {
+      LOG.warn("Error retrieving the labels of tasks", e);
+    }
+    List<TaskEntity> taskEntities = new ArrayList<>(tasks.size());
+    for (TaskDto task : tasks) {
+      TaskEntity taskEntity = new TaskEntity(task, commentCounts.getOrDefault(task.getId(), 0));
+      transformHtml(task, userIdentity);
+      if (task.getStatus() != null && task.getStatus().getProject() != null) {
+        taskEntity.setLabels(labels.getOrDefault(task.getId(), new ArrayList<>()));
+        taskEntity.setSpace(getProjectSpace(task.getStatus().getProject()));
       }
-      SpaceEntity space = getProjectSpace(task.getStatus().getProject());
-      taskEntity.setLabels(labels);
-      taskEntity.setSpace(space);
+      taskEntities.add(taskEntity);
     }
-    return taskEntity;
+    return taskEntities;
   }
 
 
   private SpaceEntity getProjectSpace(ProjectDto project) {
-    for (String permission : projectService.getManager(project.getId())) {
+    for (String permission : project.getManager()) {
       int index = permission.indexOf(':');
       if (index > -1) {
         String groupId = permission.substring(index + 1);

@@ -19,6 +19,7 @@
 package org.exoplatform.task.storage;
 
 import java.util.List;
+import java.util.Map;
 
 import org.exoplatform.services.security.Identity;
 import org.exoplatform.task.dto.LabelDto;
@@ -34,6 +35,20 @@ public interface LabelStorage {
   List<LabelDto> findLabelsByProject(long projectId, Identity currentUser, ProjectStorage projectStorage, int offset, int limit);
 
   List<LabelDto> findLabelsByTask(TaskDto task, long projectId, Identity currentUser, ProjectStorage projectStorage, int offset, int limit);
+
+  /**
+   * The list form of
+   * {@link #findLabelsByTask(TaskDto, long, Identity, ProjectStorage, int, int)}
+   * for the project of each task's status. It checks no access: give it only
+   * the tasks that a list returns to the user.
+   *
+   * @param tasks the tasks
+   * @param currentUser the user the labels are answered to
+   * @param projectStorage the storage of the projects
+   * @return the labels by task identifier; a task without labels may have no
+   *         entry
+   */
+  Map<Long, List<LabelDto>> findLabelsByTasks(List<TaskDto> tasks, Identity currentUser, ProjectStorage projectStorage);
 
   LabelDto getLabel(long labelId);
 

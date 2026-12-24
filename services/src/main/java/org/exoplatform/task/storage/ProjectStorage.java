@@ -25,7 +25,9 @@ import org.exoplatform.task.domain.Project;
 import org.exoplatform.task.dto.ProjectDto;
 import org.exoplatform.task.exception.EntityNotFoundException;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public interface ProjectStorage {
@@ -116,5 +118,23 @@ public interface ProjectStorage {
     int countNotEmptyProjects(List<String> memberships, List<Long> projectIds, String keyword);
 
     int countProjects(List<String> memberships, String keyword);
+
+    /**
+     * Reads the managers of several projects at once. It checks no access: give
+     * it only the projects of what a list returns to its user.
+     *
+     * @param projectIds the projects
+     * @return the managers of each of them that has any
+     */
+    Map<Long, Set<String>> getManagers(Collection<Long> projectIds);
+
+    /**
+     * Reads the participators of several projects at once. It checks no access:
+     * give it only the projects of what a list returns to its user.
+     *
+     * @param projectIds the projects
+     * @return the participators of each of them that has any
+     */
+    Map<Long, Set<String>> getParticipators(Collection<Long> projectIds);
 
 }
