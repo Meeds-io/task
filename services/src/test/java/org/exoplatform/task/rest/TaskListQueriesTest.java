@@ -564,7 +564,7 @@ public class TaskListQueriesTest extends AbstractTest {
     Identity identity = ConversationState.getCurrent().getIdentity();
     TaskDto task = taskStorage.getTaskById(taskId);
     TaskService taskService = PortalContainer.getInstance().getComponentInstanceOfType(TaskService.class);
-    task.setEditable(TaskUtil.hasEditPermission(taskService, task, identity));
+    TaskUtil.setReaderRights(taskService, task, identity);
     TaskEntity entity = new TaskEntity(task, commentService.countComments(taskId));
     if (task.getStatus() != null) {
       long projectId = task.getStatus().getProject().getId();

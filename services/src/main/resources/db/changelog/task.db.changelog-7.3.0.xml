@@ -50,4 +50,20 @@
     </createIndex>
   </changeSet>
 
+  <!--
+    A task's comments are read and counted by TASK_ID. The engines that already
+    index that column for its foreign key keep their index: the changeset is
+    marked as run there, as it is where an administrator created one.
+  -->
+  <changeSet id="7.3.0-exo-96555-01" author="task" dbms="hsqldb,mysql,mariadb,postgresql,oracle,mssql">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists tableName="TASK_COMMENTS" columnNames="TASK_ID"/>
+      </not>
+    </preConditions>
+    <createIndex indexName="IDX_TASK_COMMENTS_01" tableName="TASK_COMMENTS">
+      <column name="TASK_ID"/>
+    </createIndex>
+  </changeSet>
+
 </databaseChangeLog>

@@ -246,6 +246,54 @@ public class TestTaskRestService {
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     assertTrue(((TaskDto) response.getEntity()).isFavorite());
     assertEquals(Boolean.TRUE, ((TaskDto) response.getEntity()).getEditable());
+    assertEquals(Boolean.TRUE, ((TaskDto) response.getEntity()).getCommentable());
+  }
+
+  /**
+   * The requester of a process request, creator of a task whose project
+   * belongs to a space they are not a member of, gets the card read-only with
+   * the right to comment on it (US19). Mutant: the comment right told from the
+   * edit one alone.
+   */
+  @Test
+  public void testGetTaskByIdLetsACreatorOutsideTheSpaceCommentWithoutEditing() throws Exception {
+    TaskRestService taskRestService = new TaskRestService(taskService,
+            commentService,
+            projectService,
+            statusService,
+            userService,
+            spaceService,
+            labelService,
+            favoriteService,
+            identityManager);
+    ProjectDto project = new ProjectDto();
+    project.setManager(new HashSet<>(Collections.singletonList("manager:/spaces/forms")));
+    project.setParticipator(new HashSet<>(Collections.singletonList("member:/spaces/forms")));
+    StatusDto status = new StatusDto();
+    status.setProject(project);
+    TaskDto task = new TaskDto();
+    task.setId(1);
+    task.setCreatedBy("john");
+    task.setStatus(status);
+    when(taskService.getTask(1)).thenReturn(task);
+    UserACL userAcl = mock(UserACL.class);
+    lenient().when(userAcl.getAdminGroups()).thenReturn("/platform/administrators");
+    org.exoplatform.social.core.identity.model.Identity johnIdentity = mock(org.exoplatform.social.core.identity.model.Identity.class);
+    lenient().when(johnIdentity.getId()).thenReturn("2");
+    lenient().when(identityManager.getOrCreateUserIdentity("john")).thenReturn(johnIdentity);
+    try (MockedStatic<CommonsUtils> commonsUtils = mockStatic(CommonsUtils.class)) {
+      commonsUtils.when(() -> CommonsUtils.getService(UserACL.class)).thenReturn(userAcl);
+      ConversationState.setCurrent(new ConversationState(new Identity("john")));
+
+      Response response = taskRestService.getTaskById(1L);
+
+      assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+      TaskDto card = (TaskDto) response.getEntity();
+      assertEquals(Boolean.FALSE, card.getEditable());
+      assertEquals(Boolean.TRUE, card.getCommentable());
+    } finally {
+      ConversationState.setCurrent(null);
+    }
   }
 
   /**
@@ -290,6 +338,7 @@ public class TestTaskRestService {
       Response response = taskRestService.getTaskById(1L);
       assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
       assertEquals(Boolean.FALSE, ((TaskDto) response.getEntity()).getEditable());
+      assertEquals(Boolean.FALSE, ((TaskDto) response.getEntity()).getCommentable());
 
       ConversationState.setCurrent(new ConversationState(new Identity("john")));
       response = taskRestService.getTaskById(1L);
@@ -1484,8 +1533,18 @@ public class TestTaskRestService {
     mentioned.setId(20);
     mentioned.setCreatedBy("mary");
     mentioned.setStatus(status);
+    ProjectDto otherSpaceProject = new ProjectDto();
+    otherSpaceProject.setId(6);
+    otherSpaceProject.setManager(new HashSet<>(Collections.singletonList("manager:/spaces/hr")));
+    otherSpaceProject.setParticipator(new HashSet<>(Collections.singletonList("member:/spaces/hr")));
+    StatusDto otherSpaceStatus = new StatusDto();
+    otherSpaceStatus.setProject(otherSpaceProject);
+    TaskDto requested = new TaskDto();
+    requested.setId(30);
+    requested.setCreatedBy("john");
+    requested.setStatus(otherSpaceStatus);
     when(taskService.filterTasks(argThat((TaskListFilter f) -> isListFilter(f, "john", null, null))))
-        .thenReturn(new TasksList(Arrays.asList(assigned, mentioned), 2));
+        .thenReturn(new TasksList(Arrays.asList(assigned, mentioned, requested), 3));
     UserACL userAcl = mock(UserACL.class);
     lenient().when(userAcl.getAdminGroups()).thenReturn("/platform/administrators");
     org.exoplatform.social.core.identity.model.Identity johnIdentity = mock(org.exoplatform.social.core.identity.model.Identity.class);
@@ -1502,12 +1561,17 @@ public class TestTaskRestService {
 
       assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
       List<org.exoplatform.task.rest.model.TaskEntity> rows = ((PaginatedTaskList) response.getEntity()).getTasks();
-      assertEquals(2, rows.size());
+      assertEquals(3, rows.size());
       assertEquals(Boolean.TRUE, rows.get(0).getTask().getEditable());
       assertEquals(Boolean.FALSE, rows.get(1).getTask().getEditable());
-      // The edit right costs a row at most one coworker read, none for its assignee
+      assertEquals(Boolean.FALSE, rows.get(2).getTask().getEditable());
+      assertEquals(Boolean.TRUE, rows.get(0).getTask().getCommentable());
+      assertEquals(Boolean.FALSE, rows.get(1).getTask().getCommentable());
+      assertEquals(Boolean.TRUE, rows.get(2).getTask().getCommentable());
+      // Both rights together cost a row at most one coworker read, none for its assignee
       verify(taskService, never()).getCoworker(10L);
       verify(taskService, times(1)).getCoworker(20L);
+      verify(taskService, times(1)).getCoworker(30L);
     } finally {
       ConversationState.setCurrent(null);
     }

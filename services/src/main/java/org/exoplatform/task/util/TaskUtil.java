@@ -813,7 +813,37 @@ public final class TaskUtil {
    * @return true when that person may comment on the task; false for a null identity
    */
   public static boolean hasCommentPermission(TaskService taskService, TaskDto task, Identity identity) {
-    return identity != null && (isCreator(task, identity.getUserId()) || hasEditPermission(taskService, task, identity));
+    return hasCommentPermission(task, identity, false) || hasEditPermission(taskService, task, identity);
+  }
+
+  /**
+   * Sets on a task whether its reader may edit it and comment on it, by the
+   * rules of {@link #hasEditPermission(TaskService, TaskDto, Identity)} and
+   * {@link #hasCommentPermission(TaskService, TaskDto, Identity)}. The comment
+   * right is told from the edit one, so that a row of a list costs at most one
+   * read of its coworkers.
+   *
+   * @param taskService the service the task's coworkers are read from
+   * @param task the task read
+   * @param reader the person it is read for, possibly null
+   */
+  public static void setReaderRights(TaskService taskService, TaskDto task, Identity reader) {
+    boolean editable = hasEditPermission(taskService, task, reader);
+    task.setEditable(editable);
+    task.setCommentable(hasCommentPermission(task, reader, editable));
+  }
+
+  /**
+   * Tells whether a given person may comment on a task, once whether they may
+   * edit it is known.
+   *
+   * @param task the task
+   * @param identity the person the check is made for, possibly null
+   * @param editable whether that person may edit the task
+   * @return true when that person may comment on the task; false for a null identity
+   */
+  private static boolean hasCommentPermission(TaskDto task, Identity identity, boolean editable) {
+    return identity != null && (editable || isCreator(task, identity.getUserId()));
   }
 
   /**

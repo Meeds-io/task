@@ -80,6 +80,14 @@ public class TaskDto implements Serializable {
    */
   private Boolean     editable;
 
+  /**
+   * Whether the reader the task was read for may comment on it: anyone who may
+   * edit it, and its creator, even outside the space of its project. Set and
+   * null on the same reads as {@link #editable}; never stored, never read by a
+   * write.
+   */
+  private Boolean     commentable;
+
   public TaskDto clone() { // NOSONAR
     return new TaskDto(id,
                        title,
@@ -99,7 +107,8 @@ public class TaskDto implements Serializable {
                        dueDate,
                        activityId,
                        favorite,
-                       editable);
+                       editable,
+                       commentable);
   }
 
 }
