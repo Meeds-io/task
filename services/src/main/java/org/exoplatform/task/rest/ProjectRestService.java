@@ -26,6 +26,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.text.StringEscapeUtils;
 import org.exoplatform.commons.utils.HTMLEntityEncoder;
 import org.exoplatform.commons.utils.ListAccess;
 import org.exoplatform.services.log.ExoLogger;
@@ -130,7 +131,8 @@ public class ProjectRestService implements ResourceContainer {
                               @Parameter(description = "Filter") @Schema(defaultValue = "") @QueryParam("projectsFilter") String projectsFilter,
                               @Parameter(description = "Offset") @Schema(defaultValue = "0") @QueryParam("offset") int offset,
                               @Parameter(description = "Limit") @Schema(defaultValue = "-1") @QueryParam("limit") int limit,
-                              @Parameter(description = "Participator Need") @Schema(defaultValue = "false") @QueryParam("participatorParam") boolean participatorParam) {
+                              @Parameter(description = "Participator Need") @Schema(defaultValue = "false") @QueryParam("participatorParam") boolean participatorParam,
+                              @Parameter(description = "Adds to each project what its card shows: statistics and space") @Schema(defaultValue = "false") @QueryParam("cardParam") boolean cardParam) {
     if (limit == 0) {
       limit = -1;
     }
@@ -188,7 +190,7 @@ public class ProjectRestService implements ResourceContainer {
       }
       JSONObject global = new JSONObject();
       JSONArray projectsJsonArray = new JSONArray();
-      projectsJsonArray = buildJSON(projectsJsonArray, projects, participatorParam);
+      projectsJsonArray = buildJSON(projectsJsonArray, projects, participatorParam, cardParam);
       global.put("projects", projectsJsonArray);
       global.put("projectNumber", projectNumber);
       return Response.ok(global.toString()).build();
@@ -348,17 +350,102 @@ public class ProjectRestService implements ResourceContainer {
 
   private JSONArray buildJSON(JSONArray projectsJsonArray,
                               List<ProjectDto> projects,
-                              boolean participatorParam) throws JSONException {
+                              boolean participatorParam,
+                              boolean cardParam) throws JSONException {
 
     Identity currentUser = ConversationState.getCurrent().getIdentity();
     Set<String> favoriteProjectIds = FavoriteUtil.getFavoriteObjectIds(favoriteService, identityManager, ProjectPermanentLinkPlugin.OBJECT_TYPE);
+    Map<Long, JSONObject> viewableProjects = new LinkedHashMap<>();
     for (ProjectDto project : projects) {
       if (project.canView(currentUser)) {
         boolean favorite = favoriteProjectIds.contains(String.valueOf(project.getId()));
-        projectsJsonArray.put(buildJsonProject(project, participatorParam, favorite));
+        JSONObject projectJson = buildJsonProject(project, participatorParam, favorite);
+        projectsJsonArray.put(projectJson);
+        viewableProjects.put(project.getId(), projectJson);
       }
     }
+    if (cardParam && !viewableProjects.isEmpty()) {
+      addStatistics(viewableProjects);
+      addSpaceCards(viewableProjects.values(), currentUser);
+    }
     return projectsJsonArray;
+  }
+
+  /**
+   * Adds to each project its open tasks, in total and per status, reading the
+   * statuses and the counts of all of them at once.
+   */
+  private void addStatistics(Map<Long, JSONObject> projects) throws JSONException {
+    List<Long> projectIds = new ArrayList<>(projects.keySet());
+    Map<Long, List<StatusDto>> statuses = statusService.getStatusesByProjectIds(projectIds);
+    Map<Long, Map<String, Long>> counts = new HashMap<>();
+    for (Object[] row : taskService.countTaskStatusByProjects(projectIds)) {
+      counts.computeIfAbsent(((Number) row[0]).longValue(), id -> new HashMap<>())
+            .put((String) row[1], ((Number) row[2]).longValue());
+    }
+    for (Map.Entry<Long, JSONObject> project : projects.entrySet()) {
+      Map<String, Long> projectCounts = counts.getOrDefault(project.getKey(), Collections.emptyMap());
+      // tasks are counted by status name: of two statuses of one name, the highest rank stands for both
+      Map<String, Integer> ranks = new LinkedHashMap<>();
+      statuses.getOrDefault(project.getKey(), Collections.emptyList())
+              .forEach(status -> ranks.put(status.getName(), status.getRank()));
+      JSONArray statusStats = new JSONArray();
+      for (Map.Entry<String, Integer> status : ranks.entrySet()) {
+        JSONObject statusJson = new JSONObject();
+        statusJson.put("name", status.getKey());
+        statusJson.put("rank", status.getValue());
+        statusJson.put("value", projectCounts.getOrDefault(status.getKey(), 0L));
+        statusStats.put(statusJson);
+      }
+      JSONObject statistics = new JSONObject();
+      statistics.put("totalNumberTasks", projectCounts.values().stream().mapToLong(Long::longValue).sum());
+      statistics.put("statusStats", statusStats);
+      project.getValue().put("statistics", statistics);
+    }
+  }
+
+  /**
+   * Adds to each space project the fields its card and the space's hover card
+   * read, as the space REST service gives them. A hidden space the user may not
+   * view is left out, as that service refuses it.
+   */
+  private void addSpaceCards(Collection<JSONObject> projects, Identity currentUser) throws JSONException {
+    Set<String> favoriteSpaceIds = null;
+    String username = currentUser.getUserId();
+    for (JSONObject project : projects) {
+      JSONObject spaceDetails = project.optJSONObject("spaceDetails");
+      Space space = spaceDetails == null ? null : spaceService.getSpaceById(spaceDetails.getString("id"));
+      if (space == null) {
+        continue;
+      }
+      // the visibility rule of social's SpaceRest#buildSpaceResponse, to keep matching
+      boolean canView = spaceService.canViewSpace(space, username);
+      if (!canView && Space.HIDDEN.equals(space.getVisibility())) {
+        continue;
+      }
+      JSONObject spaceCard = new JSONObject();
+      spaceCard.put("id", space.getId());
+      spaceCard.put("prettyName", space.getPrettyName());
+      spaceCard.put("displayName", space.getDisplayName());
+      spaceCard.put("groupId", space.getGroupId());
+      spaceCard.put("avatarUrl", space.getAvatarUrl());
+      spaceCard.put("description", StringEscapeUtils.unescapeHtml4(space.getDescription()));
+      spaceCard.put("visibility", space.getVisibility());
+      spaceCard.put("membersCount",
+                    space.getMembers() == null ? 0 : Arrays.stream(space.getMembers()).distinct().count());
+      if (canView) {
+        if (favoriteSpaceIds == null) {
+          favoriteSpaceIds = FavoriteUtil.getFavoriteObjectIds(favoriteService,
+                                                               identityManager,
+                                                               Space.DEFAULT_SPACE_METADATA_OBJECT_TYPE);
+        }
+        spaceCard.put("isMember", spaceService.isMember(space, username));
+        spaceCard.put("canEdit", spaceService.canManageSpace(space, username));
+        spaceCard.put("canRedactOnSpace", spaceService.canRedactOnSpace(space, currentUser));
+        spaceCard.put("isFavorite", String.valueOf(favoriteSpaceIds.contains(space.getId())));
+      }
+      project.put("spaceCard", spaceCard);
+    }
   }
 
   private JSONObject buildJsonProject(ProjectDto project, boolean participatorParam, boolean favorite) throws JSONException {

@@ -101,6 +101,13 @@ public interface TaskHandler extends GenericDAO<Task, Long> {
   List<Object[]> countTaskStatusByProject(long projectId);
 
   /**
+   * @param projectIds the projects
+   * @return the open tasks of those projects counted in one query, each row as
+   *         {project id, status name, count}; a status with none has no row
+   */
+  List<Object[]> countTaskStatusByProjects(List<Long> projectIds);
+
+  /**
    * Retrieves a paginated list of all task IDs.
    *
    * @param offset the starting position of the first result

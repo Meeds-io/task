@@ -25,6 +25,7 @@ import org.exoplatform.task.exception.EntityNotFoundException;
 import org.exoplatform.task.exception.NotAllowedOperationOnEntityException;
 
 import java.util.List;
+import java.util.Map;
 
 public interface StatusService {
 
@@ -61,6 +62,16 @@ public interface StatusService {
      * @return The status of the given project.
      */
     List<StatusDto> getStatuses(long projectId);
+
+    /**
+     * Returns the statuses of several projects, read at once and without any
+     * permission check: the caller passes projects the user may view.
+     *
+     * @param projectIds The project ids.
+     * @return The statuses of each project having some, lowest rank first,
+     *         without their project.
+     */
+    Map<Long, List<StatusDto>> getStatusesByProjectIds(List<Long> projectIds);
 
     StatusDto createStatus(ProjectDto project, String status);
 

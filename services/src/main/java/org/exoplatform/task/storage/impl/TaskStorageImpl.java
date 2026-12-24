@@ -380,6 +380,11 @@ public class TaskStorageImpl implements TaskStorage {
     }
 
     @Override
+    public List<Object[]> countTaskStatusByProjects(List<Long> projectIds) {
+        return daoHandler.getTaskHandler().countTaskStatusByProjects(projectIds);
+    }
+
+    @Override
     public List<Long> getAllIds(int offset, int limit) {
       return daoHandler.getTaskHandler().getAllIds(offset, limit);
     }

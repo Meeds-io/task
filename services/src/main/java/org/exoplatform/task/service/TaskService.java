@@ -314,6 +314,16 @@ public interface TaskService {
 
     List<Object[]> countTaskStatusByProject(long projectId);
 
+    /**
+     * Counts the open tasks of several projects per status in one query,
+     * without any permission check: the caller passes projects the user may
+     * view.
+     *
+     * @param projectIds the project ids
+     * @return rows of {project id, status name, count}
+     */
+    List<Object[]> countTaskStatusByProjects(List<Long> projectIds);
+
     public TasksList filterTasks(String query, long projectId, String keyword, List<Long> labels, TaskUtil.DUE dueDate, Priority priority, List<String> assignees, List<String> coworkers, List<String> watchers, Long labelId, Long statusId, Identity currIdentity, String dueCategory, String space_group_id , TimeZone userTimezone, boolean isShowCompleted, boolean advanceSearch, boolean noProjPermission, boolean noLblPermission, String orderBy, String groupBy, int offset, int limit) throws Exception;
     
     public boolean isExternal(String userId);

@@ -18,7 +18,11 @@
  */
 package org.exoplatform.task.dao;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.exoplatform.container.PortalContainer;
@@ -144,5 +148,38 @@ public class TestStatusDAO extends AbstractTest {
     st.setRank(1);
     return st;
   }
-}
 
+  /**
+   * The statuses of several projects come in one read, lowest rank first, as
+   * {project id, status id, name, rank}. A project without status and a
+   * project that was not asked for give no row.
+   */
+  @Test
+  public void testFindStatusesByProjects() {
+    Status done = createStatus("done");
+    done.setRank(1);
+    Status todo = createStatus("todo");
+    todo.setRank(0);
+    Project project = pDAO.create(createProject("p", done, todo));
+    sDAO.create(done);
+    sDAO.create(todo);
+    Status other = createStatus("other");
+    Project otherProject = pDAO.create(createProject("other", other));
+    sDAO.create(other);
+    Status notAsked = createStatus("notAsked");
+    pDAO.create(createProject("notAsked", notAsked));
+    sDAO.create(notAsked);
+    Project empty = pDAO.create(createProject("empty"));
+
+    List<Object[]> rows = sDAO.findStatusesByProjects(List.of(project.getId(), otherProject.getId(), empty.getId()));
+
+    assertEquals(3, rows.size());
+    assertEquals(List.of(project.getId() + ":" + todo.getId() + ":todo:0", project.getId() + ":" + done.getId() + ":done:1"),
+                 rows.stream()
+                     .filter(row -> row[0].equals(project.getId()))
+                     .map(row -> row[0] + ":" + row[1] + ":" + row[2] + ":" + row[3])
+                     .toList());
+    assertEquals(1, rows.stream().filter(row -> row[0].equals(otherProject.getId())).count());
+    assertTrue(sDAO.findStatusesByProjects(List.of()).isEmpty());
+  }
+}

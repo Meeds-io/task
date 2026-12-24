@@ -30,6 +30,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -38,28 +39,36 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import javax.ws.rs.core.Response;
 import javax.ws.rs.ext.RuntimeDelegate;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.MockitoJUnitRunner;
 
+import org.exoplatform.commons.utils.CommonsUtils;
 import org.exoplatform.commons.utils.ListAccess;
 import org.exoplatform.services.rest.impl.RuntimeDelegateImpl;
 import org.exoplatform.services.security.ConversationState;
 import org.exoplatform.services.security.Identity;
 import org.exoplatform.services.security.MembershipEntry;
+import org.exoplatform.social.core.identity.provider.OrganizationIdentityProvider;
 import org.exoplatform.social.core.manager.IdentityManager;
 import org.exoplatform.social.metadata.favorite.FavoriteService;
+import org.exoplatform.social.metadata.model.MetadataItem;
 import org.exoplatform.social.core.space.SpaceUtils;
 import org.exoplatform.social.core.space.model.Space;
 import org.exoplatform.social.core.space.spi.SpaceService;
@@ -234,7 +243,7 @@ public class TestProjectRestService {
     projectService.createProject(project3);
 
     // When
-    Response response = projectRestService.getProjects(null,"", "ALL", -1, -1,false);
+    Response response = projectRestService.getProjects(null,"", "ALL", -1, -1,false, false);
 
     // Then
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
@@ -258,7 +267,7 @@ public class TestProjectRestService {
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(2);
 
     // When
-    response = projectRestService.getProjects("", "space1", "ALL", -1, -1, false);
+    response = projectRestService.getProjects("", "space1", "ALL", -1, -1, false, false);
 
     // Then
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
@@ -266,6 +275,244 @@ public class TestProjectRestService {
     JSONObject jsonObject = new JSONObject(response.getEntity().toString());
     int projectNumber = jsonObject.getInt("projectNumber");
     assertEquals(2, projectNumber);
+  }
+
+  /**
+   * With cardParam, each project the user may view carries its statuses with
+   * their open tasks, read for all of them at once, and its space; a project the
+   * user may not view is neither listed nor read. Without it the answer carries
+   * none of this and reads none of it.
+   */
+  @Test
+  public void testGetProjectsWithAndWithoutWhatTheCardShows() throws Exception {
+    ProjectRestService projectRestService = projectRestService();
+    Identity john = new Identity("john", Arrays.asList(new MembershipEntry("/spaces/team", "member"),
+                                                       new MembershipEntry("/spaces/secret", "member")));
+    ConversationState.setCurrent(new ConversationState(john));
+    ProjectDto teamProject = givenListedProject(1L, "member:/spaces/team");
+    ProjectDto secretProject = givenListedProject(2L, "member:/spaces/secret");
+    ProjectDto refusedProject = givenListedProject(3L, "member:/spaces/other");
+    when(projectService.findProjects(any(ProjectQuery.class), anyInt(), anyInt()))
+                                                                                  .thenReturn(Arrays.asList(teamProject,
+                                                                                                            secretProject,
+                                                                                                            refusedProject));
+    Space team = givenListedSpace("/spaces/team", "7", Space.PRIVATE, true);
+    team.setMembers(new String[] { "john", "mary", "john" });
+    team.setDescription("Team &amp; friends");
+    givenListedSpace("/spaces/secret", "8", Space.HIDDEN, false);
+
+    Response response = projectRestService.getProjects("", null, "ALL", 0, 20, false, false);
+
+    JSONArray projects = new JSONObject(response.getEntity().toString()).getJSONArray("projects");
+    assertEquals(2, projects.length());
+    assertFalse(projects.getJSONObject(0).has("statistics"));
+    assertFalse(projects.getJSONObject(0).has("spaceCard"));
+    verify(statusService, never()).getStatusesByProjectIds(anyList());
+    verify(taskService, never()).countTaskStatusByProjects(anyList());
+    verify(spaceService, never()).canViewSpace(any(Space.class), eq("john"));
+    verify(favoriteService, never()).getFavoriteItemsByCreatorAndType(eq("space"), anyLong(), anyLong(), anyLong());
+
+    org.exoplatform.social.core.identity.model.Identity userIdentity =
+                                                                     new org.exoplatform.social.core.identity.model.Identity("5");
+    when(identityManager.getOrCreateUserIdentity("john")).thenReturn(userIdentity);
+    MetadataItem favoriteSpace = new MetadataItem();
+    favoriteSpace.setObjectId("7");
+    when(favoriteService.getFavoriteItemsByCreatorAndType("project", 5L, 0, -1)).thenReturn(Collections.emptyList());
+    when(favoriteService.getFavoriteItemsByCreatorAndType("space", 5L, 0, -1)).thenReturn(List.of(favoriteSpace));
+    when(statusService.getStatusesByProjectIds(List.of(1L, 2L))).thenReturn(Map.of(1L,
+                                                                                   Arrays.asList(newStatus("To do", 0),
+                                                                                                 newStatus("Done", 1),
+                                                                                                 newStatus("Empty", 2),
+                                                                                                 newStatus("Done", 3))));
+    when(taskService.countTaskStatusByProjects(List.of(1L, 2L))).thenReturn(Arrays.asList(new Object[] { 1L, "To do", 2L },
+                                                                                          new Object[] { 1L, "Done", 3L }));
+
+    response = projectRestService.getProjects("", null, "ALL", 0, 20, false, true);
+
+    projects = new JSONObject(response.getEntity().toString()).getJSONArray("projects");
+    assertEquals(2, projects.length());
+    JSONObject statistics = projects.getJSONObject(0).getJSONObject("statistics");
+    assertEquals(5, statistics.getInt("totalNumberTasks"));
+    JSONArray statusStats = statistics.getJSONArray("statusStats");
+    List<String> stats = new ArrayList<>();
+    for (int i = 0; i < statusStats.length(); i++) {
+      JSONObject stat = statusStats.getJSONObject(i);
+      stats.add(stat.getString("name") + ":" + stat.getInt("rank") + ":" + stat.getInt("value"));
+    }
+    assertEquals(List.of("To do:0:2", "Done:3:3", "Empty:2:0"), stats);
+    JSONObject emptyStatistics = projects.getJSONObject(1).getJSONObject("statistics");
+    assertEquals(0, emptyStatistics.getInt("totalNumberTasks"));
+    assertEquals(0, emptyStatistics.getJSONArray("statusStats").length());
+
+    JSONObject spaceCard = projects.getJSONObject(0).getJSONObject("spaceCard");
+    assertEquals("7", spaceCard.getString("id"));
+    assertEquals("Team & friends", spaceCard.getString("description"));
+    assertEquals(2, spaceCard.getInt("membersCount"));
+    assertTrue(spaceCard.getBoolean("isMember"));
+    assertFalse(spaceCard.getBoolean("canEdit"));
+    assertEquals("true", spaceCard.getString("isFavorite"));
+    assertFalse("a hidden space the user may not view is left out", projects.getJSONObject(1).has("spaceCard"));
+  }
+
+  /**
+   * A space the user may not view but that is not hidden is drawn with its
+   * general fields only, without any of the user's rights on it.
+   */
+  @Test
+  public void testGetProjectsGivesNoRightsOnAPrivateSpaceTheUserMayNotView() throws Exception {
+    Space space = givenListedSpace("/spaces/closed", "7", Space.PRIVATE, false);
+
+    JSONObject spaceCard = listedProject("member:/spaces/closed").getJSONObject("spaceCard");
+
+    assertEquals("7", spaceCard.getString("id"));
+    assertEquals(space.getDisplayName(), spaceCard.getString("displayName"));
+    assertEquals(space.getGroupId(), spaceCard.getString("groupId"));
+    assertEquals(Space.PRIVATE, spaceCard.getString("visibility"));
+    assertEquals(1, spaceCard.getInt("membersCount"));
+    assertFalse(spaceCard.has("isMember"));
+    assertFalse(spaceCard.has("canEdit"));
+    assertFalse(spaceCard.has("canRedactOnSpace"));
+    assertFalse(spaceCard.has("isFavorite"));
+  }
+
+  @Test
+  public void testGetProjectsGivesAHiddenSpaceToItsMember() throws Exception {
+    givenListedSpace("/spaces/secret", "7", Space.HIDDEN, true);
+
+    JSONObject spaceCard = listedProject("member:/spaces/secret").getJSONObject("spaceCard");
+
+    assertEquals("7", spaceCard.getString("id"));
+    assertTrue(spaceCard.getBoolean("isMember"));
+  }
+
+  /**
+   * Each right is the space service's own answer: a user may view a space
+   * without being a member, and manage it without writing in it, or the other
+   * way round.
+   */
+  @Test
+  public void testGetProjectsGivesEachRightOnASpaceViewedByANonMember() throws Exception {
+    Space space = givenListedSpace("/spaces/open", "7", Space.PRIVATE, true);
+    when(spaceService.isMember(space, "john")).thenReturn(false);
+    when(spaceService.canManageSpace(space, "john")).thenReturn(true);
+    when(spaceService.canRedactOnSpace(eq(space), any(Identity.class))).thenReturn(false);
+
+    JSONObject spaceCard = listedProject("member:/spaces/open").getJSONObject("spaceCard");
+
+    assertFalse(spaceCard.getBoolean("isMember"));
+    assertTrue(spaceCard.getBoolean("canEdit"));
+    assertFalse(spaceCard.getBoolean("canRedactOnSpace"));
+    assertEquals("false", spaceCard.getString("isFavorite"));
+  }
+
+  /** The project's space is deleted between the read of its details and the read of its card. */
+  @Test
+  public void testGetProjectsGivesNoSpaceCardForASpaceDeletedMeanwhile() throws Exception {
+    givenListedSpace("/spaces/gone", "7", Space.PRIVATE, true);
+    when(spaceService.getSpaceById("7")).thenReturn(null);
+
+    JSONObject project = listedProject("member:/spaces/gone");
+
+    assertTrue(project.has("statistics"));
+    assertFalse(project.has("spaceCard"));
+  }
+
+  @Test
+  public void testGetProjectsGivesNoSpaceCardToAProjectWithoutSpace() throws Exception {
+    JSONObject project = listedProject("john");
+
+    assertTrue(project.has("statistics"));
+    assertFalse(project.has("spaceCard"));
+  }
+
+  /**
+   * The manager of a listed project is given as enabled and deleted as their
+   * social identity says.
+   */
+  @Test
+  public void testGetProjectsGivesWhetherAManagerIsEnabledOrDeleted() throws Exception {
+    try (MockedStatic<CommonsUtils> commonsUtils = mockStatic(CommonsUtils.class)) {
+      commonsUtils.when(() -> CommonsUtils.getService(IdentityManager.class)).thenReturn(identityManager);
+      givenManagerIdentity("enabled", true, false);
+      givenManagerIdentity("disabled", false, false);
+      givenManagerIdentity("deleted", false, true);
+      ProjectRestService projectRestService = projectRestService();
+      ConversationState.setCurrent(new ConversationState(new Identity("enabled")));
+      ProjectDto project = givenListedProject(1L, "enabled");
+      project.setManager(new HashSet<>(Arrays.asList("enabled", "disabled", "deleted")));
+      when(projectService.getManager(1L)).thenReturn(new HashSet<>(project.getManager()));
+      when(projectService.findProjects(any(ProjectQuery.class), anyInt(), anyInt())).thenReturn(List.of(project));
+
+      Response response = projectRestService.getProjects("", null, "ALL", 0, 20, false, false);
+
+      JSONArray managers = new JSONObject(response.getEntity().toString()).getJSONArray("projects")
+                                                                          .getJSONObject(0)
+                                                                          .getJSONArray("managerIdentities");
+      Map<String, String> flags = new HashMap<>();
+      for (int i = 0; i < managers.length(); i++) {
+        JSONObject manager = managers.getJSONObject(i);
+        flags.put(manager.getString("username"), manager.getBoolean("enable") + ":" + manager.getBoolean("deleted"));
+      }
+      assertEquals(Map.of("enabled", "true:false", "disabled", "false:false", "deleted", "false:true"), flags);
+    }
+  }
+
+  private void givenManagerIdentity(String username, boolean enable, boolean deleted) {
+    org.exoplatform.social.core.identity.model.Identity identity =
+                                                                 new org.exoplatform.social.core.identity.model.Identity(username);
+    identity.setRemoteId(username);
+    identity.setEnable(enable);
+    identity.setDeleted(deleted);
+    when(identityManager.getOrCreateIdentity(OrganizationIdentityProvider.NAME, username)).thenReturn(identity);
+  }
+
+  /** The only project of a list asked with what its card shows. */
+  private JSONObject listedProject(String membership) throws Exception {
+    ProjectRestService projectRestService = projectRestService();
+    ConversationState.setCurrent(new ConversationState(new Identity("john",
+                                                                    Arrays.asList(new MembershipEntry("/spaces/closed", "member"),
+                                                                                  new MembershipEntry("/spaces/secret", "member"),
+                                                                                  new MembershipEntry("/spaces/open", "member"),
+                                                                                  new MembershipEntry("/spaces/gone",
+                                                                                                      "member")))));
+    ProjectDto project = givenListedProject(1L, membership);
+    when(projectService.findProjects(any(ProjectQuery.class), anyInt(), anyInt())).thenReturn(List.of(project));
+
+    Response response = projectRestService.getProjects("", null, "ALL", 0, 20, false, true);
+
+    return new JSONObject(response.getEntity().toString()).getJSONArray("projects").getJSONObject(0);
+  }
+
+  private ProjectDto givenListedProject(long id, String membership) {
+    ProjectDto project = new ProjectDto();
+    project.setId(id);
+    project.setName("project" + id);
+    project.setManager(new HashSet<>(Arrays.asList(membership)));
+    lenient().when(projectService.getManager(id)).thenReturn(new HashSet<>(Arrays.asList(membership)));
+    return project;
+  }
+
+  private Space givenListedSpace(String groupId, String id, String visibility, boolean canView) {
+    Space space = new Space();
+    space.setId(Long.parseLong(id));
+    space.setGroupId(groupId);
+    space.setPrettyName(groupId.substring(groupId.lastIndexOf('/') + 1));
+    space.setDisplayName(space.getPrettyName());
+    space.setVisibility(visibility);
+    space.setMembers(new String[] { "john" });
+    space.setManagers(new String[0]);
+    lenient().when(spaceService.getSpaceByGroupId(groupId)).thenReturn(space);
+    lenient().when(spaceService.getSpaceById(id)).thenReturn(space);
+    lenient().when(spaceService.canViewSpace(space, "john")).thenReturn(canView);
+    lenient().when(spaceService.isMember(space, "john")).thenReturn(canView);
+    return space;
+  }
+
+  private StatusDto newStatus(String name, int rank) {
+    StatusDto status = new StatusDto();
+    status.setName(name);
+    status.setRank(rank);
+    return status;
   }
 
   /**
@@ -299,7 +546,7 @@ public class TestProjectRestService {
     when(projectService.findProjects(query.capture(), eq(0), eq(20))).thenReturn(new ArrayList<>());
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(25);
 
-    Response response = projectRestService.getProjects("", null, "ALL", 0, 20, false);
+    Response response = projectRestService.getProjects("", null, "ALL", 0, 20, false, false);
 
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     assertEquals(25, new JSONObject(response.getEntity().toString()).getInt("projectNumber"));
@@ -340,7 +587,7 @@ public class TestProjectRestService {
     when(projectService.findProjects(query.capture(), eq(0), eq(20))).thenReturn(new ArrayList<>());
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(25);
 
-    Response response = projectRestService.getProjects("", null, "MANAGED", 0, 20, false);
+    Response response = projectRestService.getProjects("", null, "MANAGED", 0, 20, false, false);
 
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     assertEquals(25, new JSONObject(response.getEntity().toString()).getInt("projectNumber"));
@@ -376,7 +623,7 @@ public class TestProjectRestService {
     ArgumentCaptor<List<Long>> totalIds = ArgumentCaptor.forClass(List.class);
     when(projectService.countNotEmptyProjects(totalMemberships.capture(), totalIds.capture(), eq(""))).thenReturn(25);
 
-    Response response = projectRestService.getProjects("", null, "WITH_TASKS", 0, 20, false);
+    Response response = projectRestService.getProjects("", null, "WITH_TASKS", 0, 20, false, false);
 
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     assertEquals(25, new JSONObject(response.getEntity().toString()).getInt("projectNumber"));
@@ -435,7 +682,7 @@ public class TestProjectRestService {
                                                                                                       "member")))));
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(1);
 
-    Response response = projectRestService.getProjects("pro", "space1", "ALL", 0, 10, false);
+    Response response = projectRestService.getProjects("pro", "space1", "ALL", 0, 10, false, false);
 
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     assertEquals(1, new JSONObject(response.getEntity().toString()).getInt("projectNumber"));
@@ -483,7 +730,7 @@ public class TestProjectRestService {
     ArgumentCaptor<ProjectQuery> query = ArgumentCaptor.forClass(ProjectQuery.class);
     when(projectService.findProjects(query.capture(), eq(0), eq(10))).thenReturn(new ArrayList<>());
 
-    Response response = projectRestService.getProjects("", "space1", "ALL", 0, 10, false);
+    Response response = projectRestService.getProjects("", "space1", "ALL", 0, 10, false, false);
 
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     Condition condition = query.getAllValues().get(query.getAllValues().size() - 1).getCondition();
@@ -509,7 +756,7 @@ public class TestProjectRestService {
     ConversationState.setCurrent(new ConversationState(new Identity("mary",
                                                                     Arrays.asList(new MembershipEntry("/spaces/space1")))));
 
-    projectRestService.getProjects("", "space1", "ALL", 0, 10, false);
+    projectRestService.getProjects("", "space1", "ALL", 0, 10, false, false);
 
     ArgumentCaptor<ProjectQuery> listQuery = ArgumentCaptor.forClass(ProjectQuery.class);
     verify(projectService).findProjects(listQuery.capture(), eq(0), eq(10));
@@ -539,7 +786,7 @@ public class TestProjectRestService {
                                                                     Arrays.asList(new MembershipEntry("/spaces/other",
                                                                                                       "member")))));
 
-    projectRestService.getProjects("pro", "space1", "ALL", 0, 10, false);
+    projectRestService.getProjects("pro", "space1", "ALL", 0, 10, false, false);
 
     ArgumentCaptor<ProjectQuery> listQuery = ArgumentCaptor.forClass(ProjectQuery.class);
     verify(projectService).findProjects(listQuery.capture(), eq(0), eq(10));
@@ -563,7 +810,7 @@ public class TestProjectRestService {
                                                                    favoriteService);
     ConversationState.setCurrent(new ConversationState(new Identity("mary", Arrays.asList())));
 
-    Response response = projectRestService.getProjects("pro", "unknown", "ALL", 0, 10, false);
+    Response response = projectRestService.getProjects("pro", "unknown", "ALL", 0, 10, false, false);
 
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
     JSONObject result = new JSONObject(response.getEntity().toString());

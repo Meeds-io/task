@@ -1336,6 +1336,64 @@ public class TestTaskDAO extends AbstractTest {
     assertEquals(0, tDAO.countTasks("mary"));
   }
 
+  /**
+   * The open tasks of several projects are counted per project and status in
+   * one query, as {project id, status name, count}. A completed task is not
+   * counted, and a project with no task, a project with no status and a project
+   * that was not asked for give no row.
+   */
+  @Test
+  public void testCountTaskStatusByProjects() {
+    Project alpha = createProjectNamed("Alpha");
+    Status alphaToDo = createStatusOf(alpha, "To do", 0);
+    Status alphaDone = createStatusOf(alpha, "Done", 1);
+    Project beta = createProjectNamed("Beta");
+    Status betaToDo = createStatusOf(beta, "To do", 0);
+    Project notAsked = createProjectNamed("Not asked");
+    Status notAskedToDo = createStatusOf(notAsked, "To do", 0);
+    Project withoutTask = createProjectNamed("Without task");
+    createStatusOf(withoutTask, "To do", 0);
+    Project withoutStatus = createProjectNamed("Without status");
+    createTaskIn(alphaToDo, false);
+    createTaskIn(alphaToDo, false);
+    createTaskIn(alphaDone, false);
+    createTaskIn(alphaDone, true);
+    createTaskIn(betaToDo, false);
+    createTaskIn(notAskedToDo, false);
+    createTaskIn(null, false);
+
+    List<Object[]> rows = tDAO.countTaskStatusByProjects(Arrays.asList(alpha.getId(),
+                                                                       beta.getId(),
+                                                                       withoutTask.getId(),
+                                                                       withoutStatus.getId()));
+
+    assertEquals(new HashSet<>(Arrays.asList(alpha.getId() + ":To do:2",
+                                             alpha.getId() + ":Done:1",
+                                             beta.getId() + ":To do:1")),
+                 rows.stream().map(row -> row[0] + ":" + row[1] + ":" + row[2]).collect(Collectors.toSet()));
+    assertEquals(3, rows.size());
+    assertTrue(tDAO.countTaskStatusByProjects(Collections.emptyList()).isEmpty());
+  }
+
+  private Project createProjectNamed(String name) {
+    Project project = new Project();
+    project.setName(name);
+    return daoHandler.getProjectHandler().create(project);
+  }
+
+  private Status createStatusOf(Project project, String name, int rank) {
+    Status status = newStatusInstance(name, rank);
+    status.setProject(project);
+    return daoHandler.getStatusHandler().create(status);
+  }
+
+  private void createTaskIn(Status status, boolean completed) {
+    Task task = newTaskInstance("Task", "", null);
+    task.setStatus(status);
+    task.setCompleted(completed);
+    tDAO.create(task);
+  }
+
   private Task newTaskInstance(String taskTitle, String description, String assignee) {
     Task task = new Task();
     task.setTitle(taskTitle);

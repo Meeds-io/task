@@ -19,6 +19,7 @@
 package org.exoplatform.task.storage;
 
 import java.util.List;
+import java.util.Map;
 
 import org.exoplatform.task.domain.Status;
 import org.exoplatform.task.dto.ProjectDto;
@@ -52,6 +53,17 @@ public interface StatusStorage {
    * @return the status of the given project.
    */
   List<StatusDto> getStatuses(long projectId);
+
+  /**
+   * Reads the statuses of several projects at once. Unlike
+   * {@link #getStatuses(long)}, duplicated ranks are recomputed in the answer
+   * only and nothing is stored.
+   *
+   * @param projectIds the given project ids.
+   * @return the statuses of each project having some, lowest rank first,
+   *         without their project.
+   */
+  Map<Long, List<StatusDto>> getStatusesByProjectIds(List<Long> projectIds);
 
   StatusDto createStatus(ProjectDto project, String status);
 
