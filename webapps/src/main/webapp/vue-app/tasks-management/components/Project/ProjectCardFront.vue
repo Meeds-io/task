@@ -368,11 +368,10 @@ export default {
         .then(this.project.color = color);
     },
     getDescription(){
-      let text=this.project.description;
-      const div = document.createElement('div');
-      div.innerHTML = text;
-      text = div.textContent || div.innerText || '';
-      return text;
+      // Entities are decoded one by one: htmlToText on the whole text would change its spaces
+      return this.project.description
+        .replace(/<[^>]*>/g, '')
+        .replace(/&#?\w+;/g, entity => this.$utils.htmlToText(entity) || '\u00a0');
     },
     retrieveSpaceInformation(spaceId) {
       this.$spaceService.getSpaceById(spaceId, 'favorite').then(space => {

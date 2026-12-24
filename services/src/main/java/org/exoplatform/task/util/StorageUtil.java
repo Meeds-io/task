@@ -218,7 +218,10 @@ public final class StorageUtil{
           project.setStatus(new HashSet<>(statuses));
         }
         project.setName(projectDto.getName());
-        project.setDescription(projectDto.getDescription());
+        // An unchanged description keeps its stored text
+        if (!Objects.equals(projectDto.getDescription(), sanitizeProjectDescription(project.getDescription()))) {
+          project.setDescription(projectDto.getDescription());
+        }
         project.setColor(projectDto.getColor());
         project.setDueDate(projectDto.getDueDate());
         project.setLastModifiedDate(projectDto.getLastModifiedDate());
@@ -237,7 +240,7 @@ public final class StorageUtil{
         ProjectDto projectDto = new ProjectDto();
         projectDto.setId(project.getId());
         projectDto.setName(project.getName());
-        projectDto.setDescription(project.getDescription());
+        projectDto.setDescription(sanitizeProjectDescription(project.getDescription()));
         projectDto.setColor(project.getColor());
         projectDto.setDueDate(project.getDueDate());
         projectDto.setLastModifiedDate(project.getLastModifiedDate());
@@ -255,7 +258,7 @@ public final class StorageUtil{
         ProjectDto projectDto = new ProjectDto();
         projectDto.setId(project.getId());
         projectDto.setName(project.getName());
-        projectDto.setDescription(project.getDescription());
+        projectDto.setDescription(sanitizeProjectDescription(project.getDescription()));
         projectDto.setColor(project.getColor());
         projectDto.setDueDate(project.getDueDate());
         projectDto.setLastModifiedDate(project.getLastModifiedDate());
@@ -443,5 +446,17 @@ public final class StorageUtil{
         }
       }
       return space;
+    }
+
+    private static String sanitizeProjectDescription(String description) {
+      if (description == null) {
+        return null;
+      }
+      try {
+        return HTMLSanitizer.sanitize(description);
+      } catch (Exception e) {
+        LOG.warn("Project description cannot be sanitized", e);
+        return null;
+      }
     }
 }
