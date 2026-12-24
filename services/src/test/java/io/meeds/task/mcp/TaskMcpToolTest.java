@@ -104,6 +104,7 @@ import org.exoplatform.task.dao.condition.Conditions;
 import org.exoplatform.task.dao.condition.LoggedSince;
 import org.exoplatform.task.dao.condition.SingleCondition;
 import org.exoplatform.task.domain.Priority;
+import org.exoplatform.task.domain.Project;
 import org.exoplatform.task.domain.Task;
 import org.exoplatform.task.dto.ChangeLogEntry;
 import org.exoplatform.task.dto.CommentDto;
@@ -121,6 +122,8 @@ import org.exoplatform.task.service.ProjectService;
 import org.exoplatform.task.service.StatusService;
 import org.exoplatform.task.service.TaskService;
 import org.exoplatform.task.service.impl.TaskServiceImpl;
+import org.exoplatform.task.storage.ProjectStorage;
+import org.exoplatform.task.util.StorageUtil;
 
 import io.meeds.mcp.server.model.ActingIdentity;
 import io.meeds.mcp.server.util.McpToolUtils;
@@ -1225,6 +1228,29 @@ public class TaskMcpToolTest {
     verify(project).setDescription("desc");
     verify(project).setColor("red");
     verify(projectService).updateProject(project);
+  }
+
+  @Test
+  public void updateProjectShouldGiveBackTheDescriptionAsItIsRead() throws Exception {// NOSONAR
+    ProjectDto project = new ProjectDto();
+    project.setId(PROJECT_ID);
+    project.setManager(Set.of(USER));
+    ProjectStorage projectStorage = mock(ProjectStorage.class);
+    when(projectService.getProject(PROJECT_ID)).thenReturn(project);
+    // the storage gives back the saved project as any other read of it
+    when(projectService.updateProject(project)).thenAnswer(invocation -> {
+      Project saved = new Project();
+      saved.setId(PROJECT_ID);
+      saved.setDescription(invocation.<ProjectDto> getArgument(0).getDescription());
+      return StorageUtil.projectToDto(saved, projectStorage);
+    });
+
+    ProjectModel result = runWithDateFormatMockResult(() -> tool.updateProject(PROJECT_ID,
+                                                                               null,
+                                                                               "<p><q>Hello</q></p>",
+                                                                               null));
+
+    assertEquals("<p>Hello</p>", result.getDescription());
   }
 
   @Test

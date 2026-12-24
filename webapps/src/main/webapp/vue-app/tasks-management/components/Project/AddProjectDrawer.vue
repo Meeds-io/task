@@ -141,11 +141,9 @@ export default {
   computed: {
     postDisabled: function() {
       if (this.projectInformation !== null){
-        let pureText = this.projectInformation.description ? this.projectInformation.description.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, '').trim() : '';
-        const div = document.createElement('div');
-        div.innerHTML = pureText;
-        pureText = div.textContent || div.innerText || '';          
-        return pureText.length> this.MESSAGE_MAX_LENGTH ;
+        const pureText = this.projectInformation.description ? this.projectInformation.description.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, '').trim() : '';
+        // Entities are decoded one by one: htmlToText on the whole text would change its spaces
+        return pureText.replace(/&#?\w+;/g, entity => this.$utils.htmlToText(entity) || '\u00a0').length > this.MESSAGE_MAX_LENGTH;
       }
       return '';
     },
