@@ -18,8 +18,10 @@
  */
 package org.exoplatform.task.service.impl;
 
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.exoplatform.commons.exception.ObjectNotFoundException;
+import org.exoplatform.commons.search.index.IndexingService;
 import org.exoplatform.commons.utils.CommonsUtils;
 import org.exoplatform.container.ExoContainer;
 import org.exoplatform.container.ExoContainerContext;
@@ -48,10 +50,12 @@ import org.exoplatform.task.model.TaskKeywordSearchPage;
 import org.exoplatform.task.model.TaskSearchFilter;
 import org.exoplatform.task.model.TaskTextSearchResult;
 import org.exoplatform.task.service.TaskPayload;
+import org.exoplatform.task.service.TaskProjectPayload;
 import org.exoplatform.task.service.ProjectService;
 import org.exoplatform.task.service.StatusService;
 import org.exoplatform.task.service.TaskService;
 import org.exoplatform.task.storage.TaskStorage;
+import org.exoplatform.task.storage.search.TaskIndexingServiceConnector;
 import org.exoplatform.task.util.ProjectUtil;
 import org.exoplatform.task.util.StorageUtil;
 import org.exoplatform.task.util.TaskUtil;
@@ -125,7 +129,7 @@ public class TaskServiceImpl implements TaskService {
       if (task == null) {
         throw new IllegalArgumentException("TaskDto must not be NULL");
       }
-      TaskPayload event = persistUpdate(task);
+      TaskPayload event = updateTaskAtomically(task);
       broadcastUpdate(event);
       return event.after();
     }
@@ -149,6 +153,17 @@ public class TaskServiceImpl implements TaskService {
       List<TaskPayload> events = unassignTasksAtomically(taskIds, identity);
       events.forEach(this::broadcastUpdate);
       return events.stream().map(TaskPayload::after).toList();
+    }
+
+    @Override
+    @ContainerTransactional(atomic = true)
+    public void markCompletedSilently(List<Long> taskIds) {
+      if (CollectionUtils.isEmpty(taskIds)) {
+        return;
+      }
+      taskStorage.markCompleted(taskIds);
+      IndexingService indexingService = ExoContainerContext.getService(IndexingService.class);
+      taskIds.forEach(taskId -> indexingService.reindex(TaskIndexingServiceConnector.TYPE, String.valueOf(taskId)));
     }
 
     @Override
@@ -1206,10 +1221,49 @@ public class TaskServiceImpl implements TaskService {
       return task;
     }
 
+    /**
+     * One transaction for the write and the event of a change of project; the
+     * update events are left to the caller, as {@link #moveTasksAtomically}
+     * does.
+     *
+     * @param task the task to store
+     * @return the task before and after the update
+     */
+    @ContainerTransactional(atomic = true)
+    private TaskPayload updateTaskAtomically(TaskDto task) {
+      return persistUpdate(task);
+    }
+
+    /**
+     * Stores a task and, when its project changes, broadcasts
+     * {@link TaskUtil#TASK_PROJECT_CHANGED} in the caller's transaction.
+     *
+     * @param task the task to store
+     * @return the task before and after the update
+     */
     private TaskPayload persistUpdate(TaskDto task) {
       TaskDto oldTaskEntity = taskStorage.getTaskWithCoworkers(task.getId());
       TaskDto newTaskEntity = taskStorage.update(task);
+      long formerProjectId = getProjectId(oldTaskEntity);
+      long newProjectId = getProjectId(newTaskEntity);
+      if (oldTaskEntity != null && formerProjectId != newProjectId) {
+        broadcastEvent(listenerService,
+                       TASK_PROJECT_CHANGED,
+                       null,
+                       new TaskProjectPayload(oldTaskEntity.getId(), formerProjectId, newProjectId));
+      }
       return new TaskPayload(oldTaskEntity, newTaskEntity);
+    }
+
+    /**
+     * @param task a task, possibly null
+     * @return the id of its project, 0 when it has none
+     */
+    private long getProjectId(TaskDto task) {
+      return task == null || task.getStatus() == null || task.getStatus().getProject() == null ? 0
+                                                                                               : task.getStatus()
+                                                                                                     .getProject()
+                                                                                                     .getId();
     }
 
     private void broadcastUpdate(TaskPayload event) {

@@ -95,6 +95,16 @@ public class ProjectDAOImpl extends CommonJPADAO<Project, Long> implements Proje
   }
 
   @Override
+  public List<Project> findByIdsWithMembers(Collection<Long> projectIds) {
+    if (projectIds == null || projectIds.isEmpty()) {
+      return List.of();
+    }
+    return getEntityManager().createNamedQuery("TaskProject.findByIdsWithMembers", Project.class)
+                             .setParameter("projectIds", new HashSet<>(projectIds))
+                             .getResultList();
+  }
+
+  @Override
   public void updateLastModifiedDate(long projectId, long lastModifiedDate) {
     getEntityManager().createQuery("UPDATE TaskProject p SET p.lastModifiedDate = :date WHERE p.id = :id")
                       .setParameter("date", lastModifiedDate)

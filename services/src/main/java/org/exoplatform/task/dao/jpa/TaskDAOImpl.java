@@ -70,6 +70,19 @@ public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler
   }
 
   @Override
+  public void markCompleted(Collection<Long> taskIds) {
+    EntityManager em = getEntityManager();
+    em.createNamedQuery("Task.markCompleted").setParameter("taskIds", taskIds).executeUpdate();
+    PersistenceUnitUtil unit = em.getEntityManagerFactory().getPersistenceUnitUtil();
+    for (Long taskId : taskIds) {
+      Task task = em.getReference(Task.class, taskId);
+      if (unit.isLoaded(task)) {
+        em.refresh(task);
+      }
+    }
+  }
+
+  @Override
   public List<Task> findByUser(String user) {
 
     List<String> memberships = new ArrayList<String>();

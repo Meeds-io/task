@@ -20,6 +20,7 @@ package org.exoplatform.task.service;
 
 import org.exoplatform.services.security.Identity;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -39,6 +40,17 @@ public interface ProjectService {
      * @throws EntityNotFoundException when user is not authorized to get project.
      */
     ProjectDto getProject(Long projectId) throws EntityNotFoundException;
+
+    /**
+     * Reads several projects at once with their managers and participants, in
+     * one query, for a caller that checks {@link ProjectDto#canView} or
+     * {@link ProjectDto#canEdit} on each project of a page. No permission is
+     * checked here. The projects come without their parent, in no given order.
+     *
+     * @param projectIds the project ids, those of one page
+     * @return the projects found; an id with no project is left out
+     */
+    List<ProjectDto> getProjects(Collection<Long> projectIds);
 
     List<ProjectDto> findCollaboratedProjects(Identity user, String keyword, int offset, int limit);
 
@@ -84,6 +96,9 @@ public interface ProjectService {
      * Update the project.
      * <p>
      * It should throws EntityNotFoundException if the project has been removed OR not existed from database.
+     * <p>
+     * It broadcasts {@link org.exoplatform.task.util.TaskUtil#PROJECT_MEMBERS_UPDATED}
+     * as {@link #updateProject(ProjectDto)} does.
      *
      * @param project the given project.
 
@@ -93,6 +108,10 @@ public interface ProjectService {
      * Update the project.
      * <p>
      * It should throws EntityNotFoundException if the project has been removed OR not existed from database.
+     * <p>
+     * The update is one transaction. When it changes the managers or the
+     * participants, {@link org.exoplatform.task.util.TaskUtil#PROJECT_MEMBERS_UPDATED}
+     * is broadcast inside it, before its commit.
      *
      * @param project the given project.
      * @return The updated project.

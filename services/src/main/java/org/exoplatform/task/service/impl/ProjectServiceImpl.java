@@ -37,6 +37,7 @@ import org.exoplatform.task.dto.ProjectDto;
 import org.exoplatform.task.dto.StatusDto;
 import org.exoplatform.task.dto.TaskDto;
 import org.exoplatform.task.exception.EntityNotFoundException;
+import org.exoplatform.task.service.ProjectPayload;
 import org.exoplatform.task.service.ProjectService;
 import org.exoplatform.task.service.StatusService;
 import org.exoplatform.task.service.TaskService;
@@ -44,6 +45,8 @@ import org.exoplatform.task.service.TasksRemovedPayload;
 import org.exoplatform.task.storage.ProjectStorage;
 import org.exoplatform.task.util.StorageUtil;
 import org.exoplatform.task.util.TaskUtil;
+
+import io.meeds.common.ContainerTransactional;
 
 @Singleton
 public class ProjectServiceImpl implements ProjectService {
@@ -117,15 +120,80 @@ public class ProjectServiceImpl implements ProjectService {
   }
 
   @Override
+  @ContainerTransactional(atomic = true)
   public ProjectDto updateProject(ProjectDto proj) {
+    ProjectDto before = getProjectBeforeMembersChange(proj);
     proj.setLastModifiedDate(System.currentTimeMillis());
-    return projectStorage.updateProject(proj);
+    ProjectDto after = projectStorage.updateProject(proj);
+    broadcastMembersUpdated(before);
+    return after;
   }
 
   @Override
+  @ContainerTransactional(atomic = true)
   public void updateProjectNoReturn(ProjectDto proj) {
+    ProjectDto before = getProjectBeforeMembersChange(proj);
     proj.setLastModifiedDate(System.currentTimeMillis());
     projectStorage.updateProjectNoReturn(proj);
+    broadcastMembersUpdated(before);
+  }
+
+  /**
+   * Reads the stored project an update is about to change, when that update
+   * changes its managers or its participants.
+   *
+   * @param project the project as the update will store it
+   * @return the project as stored now, or null when its managers and
+   *         participants stay the same or when it is not stored
+   */
+  private ProjectDto getProjectBeforeMembersChange(ProjectDto project) {
+    long projectId = project.getId();
+    if (isSameNames(projectStorage.getManager(projectId), project.getManager())
+        && isSameNames(projectStorage.getParticipator(projectId), project.getParticipator())) {
+      return null;
+    }
+    return getStoredProject(projectId);
+  }
+
+  /**
+   * Compares two sets of managers or participants, an absent one being empty.
+   *
+   * @param stored the stored entries
+   * @param updated the entries of the update
+   * @return true when both name the same entries
+   */
+  private boolean isSameNames(Set<String> stored, Set<String> updated) {
+    return (stored == null ? Set.of() : stored).equals(updated == null ? Set.of() : updated);
+  }
+
+  /**
+   * Broadcasts {@link TaskUtil#PROJECT_MEMBERS_UPDATED} once the change is
+   * written, inside its transaction.
+   *
+   * @param before the project before the change, or null when its managers and
+   *          participants did not change
+   */
+  private void broadcastMembersUpdated(ProjectDto before) {
+    if (before != null) {
+      TaskUtil.broadcastEvent(listenerService,
+                              TaskUtil.PROJECT_MEMBERS_UPDATED,
+                              null,
+                              new ProjectPayload(before, getStoredProject(before.getId())));
+    }
+  }
+
+  /**
+   * Reads a project in the transaction of its update.
+   *
+   * @param projectId the project id
+   * @return the stored project, or null when there is none
+   */
+  private ProjectDto getStoredProject(long projectId) {
+    try {
+      return projectStorage.getProject(projectId);
+    } catch (EntityNotFoundException _) {
+      return null;
+    }
   }
 
   /**
@@ -199,6 +267,11 @@ public class ProjectServiceImpl implements ProjectService {
 
     return newProject;
 
+  }
+
+  @Override
+  public List<ProjectDto> getProjects(Collection<Long> projectIds) {
+    return projectStorage.getProjects(projectIds);
   }
 
   @Override

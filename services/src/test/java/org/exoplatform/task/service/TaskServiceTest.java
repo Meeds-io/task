@@ -154,6 +154,7 @@ public class TaskServiceTest {
     taskService = new TaskServiceImpl(taskStorage, daoHandler, listenerService);
 
     containerContext = mockStatic(ExoContainerContext.class);
+    containerContext.when(ExoContainerContext::getCurrentContainer).thenReturn(container);
     containerContext.when(() -> ExoContainerContext.getService(any())).thenAnswer(invocation -> {
       Class<?> clazz = invocation.getArgument(0, Class.class);
       if (clazz.equals(DAOHandler.class)) {

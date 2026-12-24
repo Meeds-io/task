@@ -29,6 +29,7 @@ import org.exoplatform.task.domain.Project;
 import org.exoplatform.task.dto.ProjectDto;
 import org.exoplatform.task.exception.EntityNotFoundException;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -42,6 +43,15 @@ public interface ProjectStorage {
      * @throws EntityNotFoundException when user is not authorized to get project.
      */
     ProjectDto getProject(Long projectId) throws EntityNotFoundException;
+
+    /**
+     * Reads several projects with their managers and participants in one query,
+     * without their parent.
+     *
+     * @param projectIds the project ids
+     * @return the projects found, in no given order
+     */
+    List<ProjectDto> getProjects(Collection<Long> projectIds);
 
     Set<String> getManager(long projectId);
 
