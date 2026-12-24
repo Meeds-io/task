@@ -98,11 +98,7 @@ public interface TaskStorage {
 
     Long countAssignedTasks(String user);
 
-    List<TaskDto> getWatchedTasks(String user, int limit);
-
     Long countUncompletedTasks(String user);
-
-    Long countWatchedTasks(String user);
 
     List<TaskDto> getCollaboratedTasks(String user, int limit);
 

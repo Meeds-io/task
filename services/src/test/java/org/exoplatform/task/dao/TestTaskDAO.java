@@ -28,6 +28,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.exoplatform.commons.utils.ListAccess;
 import org.exoplatform.container.PortalContainer;
@@ -35,9 +36,12 @@ import org.exoplatform.container.component.RequestLifeCycle;
 import org.exoplatform.services.listener.ListenerService;
 import org.exoplatform.services.security.ConversationState;
 import org.exoplatform.services.security.Identity;
+import org.exoplatform.services.security.MembershipEntry;
 import org.exoplatform.task.AbstractTest;
 import org.exoplatform.task.dao.condition.Conditions;
 import org.exoplatform.task.domain.*;
+import org.exoplatform.task.dto.TaskDto;
+import org.exoplatform.task.dto.TasksList;
 import org.exoplatform.task.exception.EntityNotFoundException;
 import org.exoplatform.task.service.TaskService;
 import org.exoplatform.task.service.UserService;
@@ -81,6 +85,23 @@ public class TestTaskDAO extends AbstractTest {
   private TaskService         taskService;
 
   private TaskSearchConnector taskSearchConnector;
+
+  private static final String VIEWER   = "viewer";
+
+  private static final String STRANGER = "stranger";
+
+  private static final String OTHER    = "someoneElse";
+
+  private static final String ADMIN    = "administrator";
+
+  /** The titles of the open tasks of {@link #createFilterScene()} the viewer can open */
+  private static final String[] VIEWER_TASKS = { "As assignee", "As coworker", "As creator", "As mentioned",
+      "As manager through a membership", "As participator through a membership", "As manager by name",
+      "As participator by name", "Through a space", "Through every right" };
+
+  /** The titles of the open tasks of {@link #createFilterScene()} the viewer can not open */
+  private static final String[] OTHER_TASKS  = { "Named in a space left", "In a space left", "In a project of others",
+      "Personal of someone else" };
 
   @Before
   public void setup() {
@@ -847,6 +868,369 @@ public class TestTaskDAO extends AbstractTest {
     query = new TaskQuery();
     query.setAccessible(new Identity("john"), Arrays.asList());
     Assert.assertEquals(0, tDAO.findTasks(query).getSize());
+  }
+
+  @Test
+  public void testFilterListsNoWatchedTaskToAUserWhoCanOpenNone() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    Identity stranger = identity(STRANGER, "member:/platform/users");
+    Label label = new Label("theirs", STRANGER, scene.get("In a project of others").getStatus().getProject());
+    labelHandler.create(label);
+    daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(label, scene.get("In a project of others")));
+    long watched = -3;
+    List<String> noOne = null;
+
+    assertListed(filter(stranger, watched, null, null, noOne, noOne, null, null, false, 100));
+    assertListed(filter(stranger, watched, null, null, noOne, List.of(STRANGER), null, null, false, 100));
+    assertListed(filter(stranger, watched, null, "in", noOne, noOne, null, null, false, 100));
+    assertListed(filter(stranger, watched, null, null, noOne, noOne, null, null, true, 100));
+    assertListed(filter(stranger, watched, null, null, noOne, List.of(OTHER), null, null, false, 100));
+    assertListed(filter(stranger, watched, null, null, List.of(OTHER), noOne, null, null, false, 100));
+    assertListed(filter(stranger, watched, null, null, noOne, noOne, null,
+                        scene.get("In a project of others").getStatus().getId(), false, 100));
+    assertListed(filter(stranger, watched, List.of(label.getId()), null, noOne, noOne, null, null, false, 100));
+    assertListed(filter(stranger, watched, null, null, noOne, noOne, label.getId(), null, false, 100));
+    assertListed(filter(stranger, watched, null, null, noOne, noOne, 0L, null, false, 100));
+  }
+
+  @Test
+  public void testFilterListsTheWatchedTasksTheUserCanOpen() throws Exception {
+    createFilterScene();
+    Identity viewer = viewer();
+
+    TasksList watched = filter(viewer, -3, null, null, null, List.of(VIEWER), null, null, false, 100);
+
+    assertListed(watched, VIEWER_TASKS);
+    for (TaskDto task : watched.getListTasks()) {
+      assertTrue(task.getTitle(), TaskUtil.hasViewPermission(taskService, task, viewer));
+    }
+    // the size counts every task listed across the pages
+    TasksList firstPage = filter(viewer, -3, null, null, null, List.of(VIEWER), null, null, false, 4);
+    assertEquals(4, firstPage.getListTasks().size());
+    assertEquals(VIEWER_TASKS.length, firstPage.getTasksSize());
+  }
+
+  @Test
+  public void testFilterAppliesItsOtherConditionsToTheTasksTheUserCanOpen() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    Identity viewer = viewer();
+    List<String> noOne = null;
+
+    assertListed(filter(viewer, -3, null, null, List.of(VIEWER), noOne, null, null, false, 100),
+                 "As assignee",
+                 "Through every right");
+    assertListed(filter(viewer, -3, null, null, List.of(OTHER), noOne, null, null, false, 100),
+                 Arrays.stream(VIEWER_TASKS)
+                       .filter(title -> !title.equals("As assignee") && !title.equals("Through every right"))
+                       .toArray(String[]::new));
+    assertListed(filter(viewer, -3, null, null, noOne, List.of("coworkerWatcher"), null, null, false, 100), "As coworker");
+    assertListed(filter(viewer, -3, null, "through", noOne, noOne, null, null, false, 100),
+                 "As manager through a membership",
+                 "As participator through a membership",
+                 "Through a space",
+                 "Through every right");
+    assertListed(filter(viewer, -3, null, null, noOne, noOne, null,
+                        scene.get("Through a space").getStatus().getId(), false, 100),
+                 "Through a space");
+    String[] withCompleted = Arrays.copyOf(VIEWER_TASKS, VIEWER_TASKS.length + 1);
+    withCompleted[VIEWER_TASKS.length] = "Completed as assignee";
+    assertListed(filter(viewer, -3, null, null, noOne, noOne, null, null, true, 100), withCompleted);
+  }
+
+  @Test
+  public void testFilterListsTheTasksOfALabelTheUserCanOpen() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    Label mine = new Label("mine", VIEWER, scene.get("Through a space").getStatus().getProject());
+    labelHandler.create(mine);
+    Label alsoMine = new Label("also mine", VIEWER, scene.get("Through a space").getStatus().getProject());
+    labelHandler.create(alsoMine);
+    for (String title : new String[] { "As assignee", "Through a space", "Named in a space left", "In a project of others" }) {
+      daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(mine, scene.get(title)));
+    }
+    daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(alsoMine, scene.get("As assignee")));
+    Identity viewer = viewer();
+
+    // a label is read with a negative number that is neither incoming nor to do
+    for (long projectId : new long[] { -3, -4 }) {
+      assertListed(filter(viewer, projectId, null, null, null, null, mine.getId(), null, false, 100),
+                   "As assignee",
+                   "Through a space");
+      // every label of the user: a task that has two of them is listed once
+      assertListed(filter(viewer, projectId, null, null, null, null, 0L, null, false, 100),
+                   "As assignee",
+                   "Through a space");
+    }
+  }
+
+  @Test
+  public void testFilterListsEveryWatchedTaskToAPlatformAdministrator() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    Identity admin = identity(ADMIN, "manager:/platform/administrators");
+    String[] everyWatched = Arrays.copyOf(VIEWER_TASKS, VIEWER_TASKS.length + OTHER_TASKS.length);
+    System.arraycopy(OTHER_TASKS, 0, everyWatched, VIEWER_TASKS.length, OTHER_TASKS.length);
+    Label label = new Label("admin label", ADMIN, scene.get("In a project of others").getStatus().getProject());
+    labelHandler.create(label);
+    daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(label, scene.get("In a project of others")));
+
+    assertListed(filter(admin, -3, null, null, null, List.of(ADMIN), null, null, false, 100), everyWatched);
+    assertListed(filter(admin, -3, null, null, null, null, label.getId(), null, false, 100), "In a project of others");
+  }
+
+  @Test
+  public void testFilterListsNothingForANumberThatNamesNoView() throws Exception {
+    createFilterScene();
+
+    for (long projectId : new long[] { -4, -5, Long.MIN_VALUE }) {
+      assertListed(filter(viewer(), projectId, null, null, null, List.of(VIEWER), null, null, false, 100));
+      assertListed(filter(viewer(), projectId, null, null, null, null, -1L, null, true, 100));
+      assertListed(filter(identity(ADMIN, "manager:/platform/administrators"),
+                          projectId,
+                          null,
+                          null,
+                          null,
+                          null,
+                          null,
+                          null,
+                          true,
+                          100));
+    }
+  }
+
+  @Test
+  public void testFilterListsEachWatchedTaskOnceAcrossThePages() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    Identity viewer = viewer();
+    List<Long> newestFirst = Arrays.stream(VIEWER_TASKS)
+                                   .map(title -> scene.get(title).getId())
+                                   .sorted(Comparator.reverseOrder())
+                                   .toList();
+
+    List<Long> listed = new ArrayList<>();
+    for (int offset = 0; offset < VIEWER_TASKS.length; offset += 3) {
+      watchedPage(viewer, null, offset, 3).forEach(task -> listed.add(task.getId()));
+    }
+
+    assertEquals(newestFirst, listed);
+  }
+
+  @Test
+  public void testFilterSortsTheWatchedTasksByTheAskedOrderThenByTask() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    // a second task with the title of an older one
+    Task namesake = sceneTask("As assignee", null, VIEWER, OTHER);
+    tDAO.create(namesake);
+    List<Long> byTitle = new ArrayList<>();
+    byTitle.add(namesake.getId());
+    Arrays.stream(VIEWER_TASKS).sorted().forEach(title -> byTitle.add(scene.get(title).getId()));
+
+    List<Long> listed = watchedPage(viewer(), TaskUtil.TITLE, 0, 100).stream().map(TaskDto::getId).toList();
+
+    assertEquals(byTitle, listed);
+  }
+
+  @Test
+  public void testWatchedTaskListHoldsTheTasksTheUserCanOpen() throws Exception {
+    createFilterScene();
+    // the viewer can open it, and nobody watches it
+    Task unwatched = sceneTask("Watched by nobody", null, OTHER, VIEWER);
+    unwatched.setWatcher(new HashSet<>());
+    tDAO.create(unwatched);
+
+    assertWatched(viewer(), VIEWER_TASKS);
+    assertWatched(identity(STRANGER, "member:/platform/users"));
+    assertWatched(identity(ADMIN, "manager:/platform/administrators"),
+                  Stream.concat(Arrays.stream(VIEWER_TASKS), Arrays.stream(OTHER_TASKS)).toArray(String[]::new));
+  }
+
+  @Test
+  public void testWatchedTaskListIsLimitedToTheNewestTasks() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    List<Long> newestFirst = Arrays.stream(VIEWER_TASKS)
+                                   .map(title -> scene.get(title).getId())
+                                   .sorted(Comparator.reverseOrder())
+                                   .toList();
+
+    List<TaskDto> listed = taskService.getWatchedTasks(viewer(), 4);
+
+    assertEquals(newestFirst.subList(0, 4), listed.stream().map(TaskDto::getId).toList());
+    assertEquals(Long.valueOf(VIEWER_TASKS.length), taskService.countWatchedTasks(viewer()));
+  }
+
+  @Test
+  public void testAssignedTaskCountCountsTheAssignedTasks() throws Exception {
+    createFilterScene();
+
+    // two open tasks assigned to the viewer, who watches many more
+    assertEquals(Long.valueOf(2), taskService.countAssignedTasks(VIEWER));
+  }
+
+  /**
+   * One open task for each right that lets the viewer open a task, one task
+   * that gets every right at once, and open tasks the viewer has no right on;
+   * a completed task of each kind too. Every task is watched by the viewer, the
+   * stranger, the administrator and someone else.
+   *
+   * @return the tasks, keyed by title
+   */
+  private Map<String, Task> createFilterScene() {
+    Status managers = createStatus(Set.of("manager:/platform/managers"), Set.of());
+    Status members = createStatus(Set.of(), Set.of("member:/platform/members"));
+    Status namedManager = createStatus(Set.of(VIEWER), Set.of());
+    Status namedParticipator = createStatus(Set.of(), Set.of(VIEWER));
+    Status space = createStatus(Set.of("manager:/spaces/team"), Set.of("member:/spaces/team"));
+    Status spaceAndName = createStatus(Set.of("manager:/spaces/team", VIEWER), Set.of("member:/spaces/team", VIEWER));
+    Status namedInSpaceLeft = createStatus(Set.of("manager:/spaces/left", VIEWER), Set.of("member:/spaces/left", VIEWER));
+    Status spaceLeft = createStatus(Set.of("manager:/spaces/left"), Set.of("member:/spaces/left"));
+    Status others = createStatus(Set.of("manager:/platform/others"), Set.of(OTHER));
+
+    Map<String, Task> scene = new HashMap<>();
+    save(scene, sceneTask("As assignee", null, VIEWER, OTHER));
+    Task coworked = sceneTask("As coworker", null, OTHER, OTHER);
+    coworked.setCoworker(new HashSet<>(Set.of(VIEWER)));
+    coworked.getWatcher().add("coworkerWatcher");
+    save(scene, coworked);
+    save(scene, sceneTask("As creator", null, OTHER, VIEWER));
+    save(scene, sceneTask("As mentioned", null, OTHER, OTHER));
+    save(scene, sceneTask("As manager through a membership", managers, OTHER, OTHER));
+    save(scene, sceneTask("As participator through a membership", members, OTHER, OTHER));
+    save(scene, sceneTask("As manager by name", namedManager, OTHER, OTHER));
+    save(scene, sceneTask("As participator by name", namedParticipator, OTHER, OTHER));
+    save(scene, sceneTask("Through a space", space, OTHER, OTHER));
+    Task everyRight = sceneTask("Through every right", spaceAndName, VIEWER, VIEWER);
+    everyRight.setCoworker(new HashSet<>(Set.of(VIEWER)));
+    save(scene, everyRight);
+    save(scene, sceneTask("Named in a space left", namedInSpaceLeft, OTHER, OTHER));
+    save(scene, sceneTask("In a space left", spaceLeft, OTHER, OTHER));
+    save(scene, sceneTask("In a project of others", others, OTHER, OTHER));
+    save(scene, sceneTask("Personal of someone else", null, OTHER, OTHER));
+    mention(scene.get("As mentioned"), VIEWER);
+    mention(everyRight, VIEWER);
+    mention(everyRight, VIEWER);
+    Task completed = sceneTask("Completed as assignee", null, VIEWER, OTHER);
+    completed.setCompleted(true);
+    save(scene, completed);
+    Task completedOfOthers = sceneTask("Completed of others", others, OTHER, OTHER);
+    completedOfOthers.setCompleted(true);
+    save(scene, completedOfOthers);
+    return scene;
+  }
+
+  private Status createStatus(Set<String> managers, Set<String> participators) {
+    Project project = new Project();
+    project.setName("Project " + managers + participators);
+    project.setManager(new HashSet<>(managers));
+    project.setParticipator(new HashSet<>(participators));
+    daoHandler.getProjectHandler().create(project);
+    Status status = newStatusInstance("TO DO", 1);
+    status.setProject(project);
+    daoHandler.getStatusHandler().create(status);
+    return status;
+  }
+
+  private Task sceneTask(String title, Status status, String assignee, String creator) {
+    Task task = newTaskInstance(title, "", assignee);
+    task.setStatus(status);
+    task.setCreatedBy(creator);
+    task.setWatcher(new HashSet<>(Set.of(VIEWER, STRANGER, ADMIN, OTHER)));
+    return task;
+  }
+
+  private void save(Map<String, Task> scene, Task task) {
+    tDAO.create(task);
+    scene.put(task.getTitle(), task);
+  }
+
+  private void mention(Task task, String user) {
+    Comment comment = new Comment();
+    comment.setTask(task);
+    comment.setAuthor(OTHER);
+    comment.setComment("@" + user);
+    comment.setCreatedTime(new Date());
+    comment.setMentionedUsers(new HashSet<>(Set.of(user)));
+    cDAO.create(comment);
+  }
+
+  private Identity viewer() {
+    return identity(VIEWER, "manager:/platform/managers", "member:/platform/members", "member:/spaces/team");
+  }
+
+  private Identity identity(String userId, String... memberships) {
+    List<MembershipEntry> entries = Arrays.stream(memberships).map(MembershipEntry::parse).toList();
+    return new Identity(userId, entries);
+  }
+
+  private TasksList filter(Identity identity,
+                           long projectId,
+                           List<Long> filterLabelIds,
+                           String words,
+                           List<String> assignees,
+                           List<String> watchers,
+                           Long labelId,
+                           Long statusId,
+                           boolean showCompleted,
+                           int limit) throws Exception {
+    return taskService.filterTasks(null,
+                                   projectId,
+                                   words,
+                                   filterLabelIds,
+                                   null,
+                                   null,
+                                   assignees,
+                                   null,
+                                   watchers,
+                                   labelId,
+                                   statusId,
+                                   identity,
+                                   null,
+                                   null,
+                                   TimeZone.getDefault(),
+                                   showCompleted,
+                                   true,
+                                   false,
+                                   false,
+                                   null,
+                                   null,
+                                   0,
+                                   limit);
+  }
+
+  private List<TaskDto> watchedPage(Identity identity, String orderBy, int offset, int limit) throws Exception {
+    return taskService.filterTasks(null,
+                                   -3,
+                                   null,
+                                   null,
+                                   null,
+                                   null,
+                                   null,
+                                   null,
+                                   List.of(identity.getUserId()),
+                                   null,
+                                   null,
+                                   identity,
+                                   null,
+                                   null,
+                                   TimeZone.getDefault(),
+                                   false,
+                                   true,
+                                   false,
+                                   false,
+                                   orderBy,
+                                   null,
+                                   offset,
+                                   limit)
+                      .getListTasks();
+  }
+
+  private void assertWatched(Identity identity, String... titles) throws Exception {
+    assertEquals(Arrays.stream(titles).sorted().toList(),
+                 taskService.getWatchedTasks(identity, 100).stream().map(TaskDto::getTitle).sorted().toList());
+    assertEquals(Long.valueOf(titles.length), taskService.countWatchedTasks(identity));
+  }
+
+  private void assertListed(TasksList tasks, String... titles) {
+    assertEquals(Arrays.stream(titles).sorted().toList(),
+                 tasks.getListTasks().stream().map(TaskDto::getTitle).sorted().toList());
+    assertEquals(titles.length, tasks.getTasksSize());
   }
 
   @Test

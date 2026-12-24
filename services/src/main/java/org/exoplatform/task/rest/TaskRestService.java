@@ -256,8 +256,8 @@ public class TaskRestService implements ResourceContainer {
           break;
         }
         case WATCHED: {
-          tasks = taskService.getWatchedTasks(currentUser, limit);
-          tasksSize = taskService.countWatchedTasks(currentUser);
+          tasks = taskService.getWatchedTasks(currentId, limit);
+          tasksSize = taskService.countWatchedTasks(currentId);
           break;
         }
         case COLLABORATED: {

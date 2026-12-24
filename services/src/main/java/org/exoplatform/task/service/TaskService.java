@@ -170,9 +170,24 @@ public interface TaskService {
     TaskDto getTask(long taskId) throws EntityNotFoundException;
 
 
-    List<TaskDto> getWatchedTasks(String user, int limit);
+    /**
+     * Lists the uncompleted tasks the user watches and can open, the newest first.
+     *
+     * @param identity the user
+     * @param limit the maximum number of tasks, all of them when not above 0
+     * @return the watched tasks
+     * @throws Exception when the tasks can't be read
+     */
+    List<TaskDto> getWatchedTasks(Identity identity, int limit) throws Exception;
 
-    Long countWatchedTasks(String user);
+    /**
+     * Counts the uncompleted tasks the user watches and can open.
+     *
+     * @param identity the user
+     * @return the number of watched tasks
+     * @throws Exception when the tasks can't be counted
+     */
+    Long countWatchedTasks(Identity identity) throws Exception;
 
     List<TaskDto> getAssignedTasks(String user, int limit);
 
