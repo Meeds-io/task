@@ -262,7 +262,7 @@ public class TaskRestService implements ResourceContainer {
     if (!TaskUtil.hasViewPermission(taskService, task, currentIdentity)) {
       return Response.status(Response.Status.FORBIDDEN).build();
     }
-    task.setEditable(TaskUtil.hasEditPermission(taskService, task, currentIdentity));
+    TaskUtil.setReaderRights(taskService, task, currentIdentity);
     transformHtml(task, currentIdentity);
     task.setFavorite(FavoriteUtil.isFavorite(favoriteService, identityManager, TaskPermanentLinkPlugin.OBJECT_TYPE, task.getId()));
     return Response.ok(task).build();
@@ -1412,9 +1412,9 @@ public class TaskRestService implements ResourceContainer {
 
   /**
    * Builds the row a list or a board shows for a task: its comment count, its
-   * labels, its project's space, and whether its reader may edit it, by the
-   * same rule the card read applies, so that a list never offers an edit
-   * action the server would refuse.
+   * labels, its project's space, and whether its reader may edit it and
+   * comment on it, by the same rules the card read applies, so that a list
+   * never offers an action the server would refuse.
    *
    * @param task the task the row shows
    * @param userIdentity the identity of the reader of the list
@@ -1423,7 +1423,7 @@ public class TaskRestService implements ResourceContainer {
   private TaskEntity getTaskDetails(TaskDto task, Identity userIdentity) {
 
     long taskId = task.getId();
-    task.setEditable(TaskUtil.hasEditPermission(taskService, task, userIdentity));
+    TaskUtil.setReaderRights(taskService, task, userIdentity);
     int commentCount;
     try {
       commentCount = commentService.countComments(taskId);
