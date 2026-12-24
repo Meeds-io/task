@@ -38,6 +38,16 @@ public interface CommentHandler extends GenericDAO<Comment, Long> {
   int countCommentsWithSubs(long taskId);
 
   /**
+   * Counts the comments of several tasks at once, replies not counted. It
+   * checks no access: give it only the identifiers of the tasks that a list
+   * returns to its user.
+   *
+   * @param taskIds the tasks
+   * @return the number of comments of each of them that has any
+   */
+  Map<Long, Integer> countCommentsByTaskIds(Collection<Long> taskIds);
+
+  /**
    * @param taskId Task Technical identifier
    * @return null if no comments else last created comment on task
    */

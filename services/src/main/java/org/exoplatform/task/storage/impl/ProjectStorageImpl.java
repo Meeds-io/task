@@ -20,9 +20,11 @@ package org.exoplatform.task.storage.impl;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -213,10 +215,19 @@ public class ProjectStorageImpl implements ProjectStorage {
 
     }
 
+    @Override
+    public Map<Long, Set<String>> getManagers(Collection<Long> projectIds) {
+        return daoHandler.getProjectHandler().findManagers(projectIds);
+    }
+
+    @Override
+    public Map<Long, Set<String>> getParticipators(Collection<Long> projectIds) {
+        return daoHandler.getProjectHandler().findParticipators(projectIds);
+    }
+
     @SneakyThrows
     private void removeStatus(Status status) {
       StatusStorage statusStorage = ExoContainerContext.getService(StatusStorage.class);
       statusStorage.removeStatus(status.getId(), true);
     }
-
 }
