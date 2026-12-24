@@ -69,6 +69,15 @@ public interface TaskHandler extends GenericDAO<Task, Long> {
 
   void updateStatus(Status stOld, Status stNew);
 
+  /**
+   * Marks as completed, in one statement, the tasks still open among the given
+   * ones, and refreshes those the current session already holds: a later update
+   * of such a task in the same session would otherwise reopen it.
+   *
+   * @param taskIds the task ids
+   */
+  void markCompleted(Collection<Long> taskIds);
+
   void updateTaskOrder(long currentTaskId, Status newStatus, long[] orders);
 
   Set<String> getCoworker(long taskid);

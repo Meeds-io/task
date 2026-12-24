@@ -76,7 +76,10 @@ public interface TaskService {
     TaskDto createTask(TaskDto task);
 
     /**
-     * Update the task.
+     * Update the task, in one transaction. When its project changes,
+     * {@link TaskUtil#TASK_PROJECT_CHANGED} is broadcast inside it, before its
+     * commit; {@link TaskUtil#TASK_UPDATED} is broadcast after it, or before
+     * the outer commit when the update joined its caller's transaction.
      *
      * @param task the given task.
      * @return TaskDto the updated task.
@@ -105,10 +108,12 @@ public interface TaskService {
     /**
      * Moves tasks to the given status, all or none: each task is authorized as
      * {@link #updateTask(long, TaskDto, Identity)} does, in one transaction, so
-     * a task refused after others were written rolls those writes back. The
-     * update events are broadcast once the move is committed, when no
-     * transaction is active on the caller's thread; called inside one, the
-     * move joins it and the events are broadcast before its commit. Each task
+     * a task refused after others were written rolls those writes back.
+     * {@link TaskUtil#TASK_PROJECT_CHANGED} is broadcast in that transaction for
+     * each task that changes project. The update events are broadcast once the
+     * move is committed, when no transaction is active on the caller's thread;
+     * called inside one, the move joins it and the events are broadcast before
+     * its commit. Each task
      * sends its destination board's modification event with the board as read
      * during the move, so an edit of the board's name, description, colour, due
      * date, managers or participants committed in the meantime can be undone by
@@ -150,6 +155,19 @@ public interface TaskService {
      *           neither its assignee nor a coworker of it.
      */
     List<TaskDto> unassignTasks(List<Long> taskIds, Identity identity) throws ObjectNotFoundException;
+
+    /**
+     * Completes the tasks still open among the given ones, in one transaction
+     * and without a trace: {@link TaskUtil#TASK_UPDATED} is not broadcast, so
+     * there is no history entry, notification, points or analytics, and no
+     * permission is checked. The reindexing of every given task is queued with
+     * the change, with the indexing service's own events. It is for data
+     * upgrades only; a user's completion goes through
+     * {@link #updateTask(TaskDto)}.
+     *
+     * @param taskIds the ids of the tasks to complete, those of one page
+     */
+    void markCompletedSilently(List<Long> taskIds);
 
     void updateTaskOrder(long currentTaskId, Status newStatus, long[] orders);
 

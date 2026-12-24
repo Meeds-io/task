@@ -50,6 +50,11 @@ import lombok.EqualsAndHashCode;
 @Entity(name = "TaskProject")
 @Table(name = "TASK_PROJECTS")
 @NamedQuery(
+        name = "TaskProject.findByIdsWithMembers",
+        query = "SELECT DISTINCT p FROM TaskProject p LEFT JOIN FETCH p.manager LEFT JOIN FETCH p.participator" +
+                " WHERE p.id IN (:projectIds)"
+)
+@NamedQuery(
         name = "TaskProject.findAllProjects",
         query = "SELECT DISTINCT p FROM TaskProject p ORDER BY p.lastModifiedDate DESC"
 )

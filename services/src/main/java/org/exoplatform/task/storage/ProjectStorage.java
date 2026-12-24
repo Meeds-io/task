@@ -45,6 +45,15 @@ public interface ProjectStorage {
      */
     ProjectDto getProject(Long projectId) throws EntityNotFoundException;
 
+    /**
+     * Reads several projects with their managers and participants in one query,
+     * without their parent.
+     *
+     * @param projectIds the project ids
+     * @return the projects found, in no given order
+     */
+    List<ProjectDto> getProjects(Collection<Long> projectIds);
+
     Set<String> getManager(long projectId);
 
     Set<String> getParticipator(long projectId);
