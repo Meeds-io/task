@@ -22,12 +22,13 @@
       icon="fa-calendar-alt"
       class="taskPlanDateCalender"
       :editable="!readOnly">
+      <date-format v-if="readOnly" :value="Number(startDate)" />
       <date-picker
+        v-else
         ref="taskStartDate"
         v-model="startDate"
         :default-value="false"
-        :placeholder="readOnly ? '' : $t('taskDrawer.field.add')"
-        :disabled="readOnly"
+        :placeholder="$t('taskDrawer.field.add')"
         :max-value="maximumStartDate"
         width="100%"
         class="flex-grow-1 my-auto"
@@ -82,12 +83,13 @@
       icon="fa-calendar-check"
       class="taskDueDateCalender"
       :editable="!readOnly">
+      <date-format v-if="readOnly" :value="Number(dueDate)" />
       <date-picker
+        v-else
         ref="taskDueDate"
         v-model="dueDate"
         :default-value="false"
-        :placeholder="readOnly ? '' : $t('taskDrawer.field.add')"
-        :disabled="readOnly"
+        :placeholder="$t('taskDrawer.field.add')"
         :min-value="minimumEndDate"
         width="100%"
         class="flex-grow-1 my-auto"

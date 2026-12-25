@@ -1200,21 +1200,27 @@ export default {
       });
     },
     deleteConfirm() {
-      return fetch(`${eXo.env.portal.context}/${eXo.env.portal.rest}/tasks/${this.task.id}`, {
+      const taskId = this.task.id;
+      return fetch(`${eXo.env.portal.context}/${eXo.env.portal.rest}/tasks/${taskId}`, {
         method: 'DELETE',
         credentials: 'include',
-      }).then( () => {
+      }).then(resp => {
+        if (!resp?.ok) {
+          throw new Error(`Response code indicates a server error: ${resp?.status}`);
+        }
         this.$root.$emit('deleteTask', {
-          detail: this.task.id
+          detail: taskId
         });
         this.$root.$emit('show-alert', {
           type: 'success',
           message: this.$t('alert.success.task.deleted') 
         });
         document.dispatchEvent(new CustomEvent('deleteTask', {
-          detail: this.task.id
+          detail: taskId
         }));
-        this.$refs.addTaskDrawer.close();
+        if (this.task?.id === taskId) {
+          this.$refs.addTaskDrawer.close();
+        }
       }).catch(e => {
         console.error('Error when deleting task', e);
         this.$root.$emit('show-alert', {
@@ -1290,8 +1296,13 @@ export default {
           if (menuActionsRequest !== this.menuActionsRequest) {
             return;
           }
-          this.enableDelete = data.managerIdentities.some(manager => manager.username === eXo.env.portal.userName);
-          this.enableClone = this.enableDelete || data.participatorIdentities.some(participator => participator.username === eXo.env.portal.userName);
+          // Whoever takes part in the project, manager or participant, may edit its tasks, and the REST deletion
+          // accepts whoever may edit the task.
+          // The answer leaves out the list of a project with no manager, or with no participant
+          const inProject = [...(data.managerIdentities || []), ...(data.participatorIdentities || [])]
+            .some(identity => identity.username === eXo.env.portal.userName);
+          this.enableDelete = inProject;
+          this.enableClone = inProject;
           this.addMenuAction(menuActions, this.$t('label.delete'), 'uiIconTrash', this.enableDelete, 'deleteTask', 10);
           this.addMenuAction(menuActions, this.$t('label.clone'), 'uiIconCloneNode', this.enableClone, 'cloneTask', 20);
           menuActions.sort((a, b) => a.rank - b.rank);
