@@ -17,6 +17,8 @@
  */
 %>
 <%@ page import="java.util.ResourceBundle" %>
+<%@ page import="org.apache.commons.text.StringEscapeUtils" %>
+<%@ page import="org.exoplatform.social.webui.Utils" %>
 <%@ page import="org.exoplatform.services.resources.ResourceBundleService" %>
 <%@ page import="org.exoplatform.container.PortalContainer" %>
 <%@ taglib uri="http://java.sun.com/portlet_2_0" prefix="portlet" %>
@@ -42,10 +44,10 @@
 
 <div class="VuetifyApp">
   <div id="<%=domId%>">
-    <textarea id="<%=valueDomId%>" style="display:none;"><%=settings == null ? "{}" : settings%></textarea>
+    <textarea id="<%=valueDomId%>" style="display:none;"><%=settings == null ? "{}" : StringEscapeUtils.escapeHtml4((String) settings)%></textarea>
     <script>
       require(['SHARED/tasksBundle'], function(tasksApp) {
-        tasksApp.init('<%=domId%>', '<%=itemsLimit%>', JSON.parse(document.getElementById('<%=valueDomId%>').value), '<%=saveSettingsUrl%>', <%=canEdit%>);
+        tasksApp.init('<%=domId%>', <%=Utils.toScriptString(itemsLimit)%>, JSON.parse(document.getElementById('<%=valueDomId%>').value), <%=Utils.toScriptString(saveSettingsUrl)%>, <%=canEdit%>);
       });
     </script>
   </div>
