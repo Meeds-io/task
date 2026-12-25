@@ -1200,7 +1200,8 @@ export default {
       });
     },
     deleteConfirm() {
-      return fetch(`${eXo.env.portal.context}/${eXo.env.portal.rest}/tasks/${this.task.id}`, {
+      const taskId = this.task.id;
+      return fetch(`${eXo.env.portal.context}/${eXo.env.portal.rest}/tasks/${taskId}`, {
         method: 'DELETE',
         credentials: 'include',
       }).then(resp => {
@@ -1208,16 +1209,18 @@ export default {
           throw new Error(`Response code indicates a server error: ${resp?.status}`);
         }
         this.$root.$emit('deleteTask', {
-          detail: this.task.id
+          detail: taskId
         });
         this.$root.$emit('show-alert', {
           type: 'success',
           message: this.$t('alert.success.task.deleted') 
         });
         document.dispatchEvent(new CustomEvent('deleteTask', {
-          detail: this.task.id
+          detail: taskId
         }));
-        this.$refs.addTaskDrawer.close();
+        if (this.task?.id === taskId) {
+          this.$refs.addTaskDrawer.close();
+        }
       }).catch(e => {
         console.error('Error when deleting task', e);
         this.$root.$emit('show-alert', {

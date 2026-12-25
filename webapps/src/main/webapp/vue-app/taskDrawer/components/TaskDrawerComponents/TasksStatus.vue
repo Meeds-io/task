@@ -129,9 +129,7 @@ export default {
       }
       if (task.status != null && task.status.project) {
         const statusName = task.status.name;
-        if (statusName) {
-          this.taskStatus = statusName;
-        }
+        this.taskStatus = statusName || 'ToDo';
         this.projectStatuses = statusName ? [{key: statusName, value: this.getI18nStatus(statusName)}] : [];
         if (!this.readOnly) {
           this.getStatusesByProjectId(task);
