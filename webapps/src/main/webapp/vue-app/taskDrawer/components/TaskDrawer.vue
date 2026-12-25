@@ -1203,7 +1203,10 @@ export default {
       return fetch(`${eXo.env.portal.context}/${eXo.env.portal.rest}/tasks/${this.task.id}`, {
         method: 'DELETE',
         credentials: 'include',
-      }).then( () => {
+      }).then(resp => {
+        if (!resp?.ok) {
+          throw new Error(`Response code indicates a server error: ${resp?.status}`);
+        }
         this.$root.$emit('deleteTask', {
           detail: this.task.id
         });
@@ -1290,7 +1293,8 @@ export default {
           if (menuActionsRequest !== this.menuActionsRequest) {
             return;
           }
-          // Whoever takes part in the project, manager or participant, deletes its tasks as the server lets them.
+          // Whoever takes part in the project, manager or participant, may edit its tasks, and the REST deletion
+          // accepts whoever may edit the task.
           // The answer leaves out the list of a project with no manager, or with no participant
           const inProject = [...(data.managerIdentities || []), ...(data.participatorIdentities || [])]
             .some(identity => identity.username === eXo.env.portal.userName);

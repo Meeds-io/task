@@ -104,6 +104,10 @@ export default {
     getStatusesByProjectId(task) {
       this.$taskDrawerApi.getStatusesByProjectId(task.status.project.id).then(
         (data) => {
+          if (this.task?.status?.project?.id !== task.status.project.id) {
+            // The drawer shows a task of another project since
+            return;
+          }
           this.projectStatuses = data;
           for (let i = 0; i < data.length; i++) {
             this.projectStatuses[i] = {key: data[i].name, value: this.getI18nStatus(data[i].name)};
@@ -124,10 +128,11 @@ export default {
         return;
       }
       if (task.status != null && task.status.project) {
-        if (task.status.name) {
-          this.taskStatus = task.status.name;
-          this.projectStatuses = [{key: task.status.name, value: this.getI18nStatus(task.status.name)}];
+        const statusName = task.status.name;
+        if (statusName) {
+          this.taskStatus = statusName;
         }
+        this.projectStatuses = statusName ? [{key: statusName, value: this.getI18nStatus(statusName)}] : [];
         if (!this.readOnly) {
           this.getStatusesByProjectId(task);
         }
