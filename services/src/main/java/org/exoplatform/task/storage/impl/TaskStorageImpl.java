@@ -54,8 +54,10 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -130,7 +132,7 @@ public class TaskStorageImpl implements TaskStorage {
     @Override
     public List<TaskDto> findTasksByLabel(LabelDto label, List<Long> projectIds, String username, OrderBy orderBy, int offset, int limit) throws Exception {
         List<Task> taskEntities = Arrays.asList(daoHandler.getTaskHandler().findTasksByLabel(label.getId(), projectIds, username, orderBy).load(offset, limit));
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
     @Override
@@ -143,24 +145,20 @@ public class TaskStorageImpl implements TaskStorage {
         List<String> memberships = new ArrayList<String>();
         memberships.add(user);
         List<Task> taskEntities = daoHandler.getTaskHandler().findAllByMembership(user, memberships);
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
     @Override
     public List<TaskDto> findTasks(TaskQuery query, int offset, int limit) throws Exception {
       List<Task> taskEntities = Arrays.asList(daoHandler.getTaskHandler().findTasks(query).load(offset, limit));
-      return taskEntities.stream()
-                         .map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity, projectStorage))
-                         .collect(Collectors.toList());
+      return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
     @Override
     @SneakyThrows
     public List<TaskDto> findLastUpdatedTasks(TaskQuery query, int offset, int limit) {
       List<Task> taskEntities = Arrays.asList(daoHandler.getTaskHandler().findLastUpdatedTasks(query).load(offset, limit));
-      return taskEntities.stream()
-                         .map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity, projectStorage))
-                         .toList();
+      return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
     public int countTasks(TaskQuery query) throws Exception {
@@ -200,7 +198,7 @@ public class TaskStorageImpl implements TaskStorage {
     @Override
     public List<TaskDto> getUncompletedTasks(String user, int limit) {
         List<Task> taskEntities = daoHandler.getTaskHandler().getUncompletedTasks(user, limit);
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
     @Override
@@ -211,7 +209,7 @@ public class TaskStorageImpl implements TaskStorage {
     @Override
     public List<TaskDto> getAssignedTasks(String user, int limit) {
         List<Task> taskEntities = daoHandler.getTaskHandler().getAssignedTasks(user, limit);
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
     @Override
@@ -223,7 +221,7 @@ public class TaskStorageImpl implements TaskStorage {
     @Override
     public List<TaskDto> getWatchedTasks(String user, int limit) {
         List<Task> taskEntities = daoHandler.getTaskHandler().getWatchedTasks(user, limit);
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
     @Override
@@ -235,7 +233,7 @@ public class TaskStorageImpl implements TaskStorage {
     @Override
     public List<TaskDto> getCollaboratedTasks(String user, int limit) {
         List<Task> taskEntities = daoHandler.getTaskHandler().getCollaboratedTasks(user, limit);
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
 
@@ -248,7 +246,7 @@ public class TaskStorageImpl implements TaskStorage {
     @Override
     public List<TaskDto> getIncomingTasks(String user, int offset, int limit) throws Exception {
         List<Task> taskEntities = Arrays.asList(daoHandler.getTaskHandler().getIncomingTasks(user).load(offset, limit));
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
     @Override
@@ -259,7 +257,7 @@ public class TaskStorageImpl implements TaskStorage {
     @Override
     public List<TaskDto> getOverdueTasks(String user, int limit) {
         List<Task> taskEntities = daoHandler.getTaskHandler().getOverdueTasks(user, limit);
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity,projectStorage)).collect(Collectors.toList());
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
     }
 
     @Override
@@ -311,10 +309,10 @@ public class TaskStorageImpl implements TaskStorage {
         filter.setLimit(limit);
         filter.setPermissions(CollectionUtils.isNotEmpty(memberships) ? memberships : Arrays.asList(user));
         List<Long> taskIds = taskSearchConnector.search(filter);
-        return taskIds.stream().map(this::getTaskById).filter(Objects::nonNull).toList();
+        return getTasksByIds(taskIds);
       } else {
         List<Task> taskEntities = daoHandler.getTaskHandler().findTasks(user, memberships, limit);
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity, projectStorage)).toList();
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
       }
     }
 
@@ -396,12 +394,24 @@ public class TaskStorageImpl implements TaskStorage {
           filter.setPermissions(Arrays.asList(filter.getUserId()));
         }
         List<Long> taskIds = taskSearchConnector.search(filter);
-        return taskIds.stream().map(this::getTaskById).filter(Objects::nonNull).toList();
+        return getTasksByIds(taskIds);
       } else {
         List<Task> taskEntities = daoHandler.getTaskHandler()
                                             .findTasks(filter.getUserId(), filter.getPermissions(), filter.getLimit());
-        return taskEntities.stream().map((Task taskEntity) -> StorageUtil.taskToDto(taskEntity, projectStorage)).toList();
+        return StorageUtil.tasksToDtos(taskEntities, projectStorage);
       }
+    }
+
+    /**
+     * The tasks of the identifiers, in their order; those that no longer exist
+     * are left out.
+     */
+    private List<TaskDto> getTasksByIds(List<Long> taskIds) {
+      Map<Long, Task> tasks = daoHandler.getTaskHandler()
+                                        .findTasksByIds(taskIds)
+                                        .stream()
+                                        .collect(Collectors.toMap(Task::getId, Function.identity()));
+      return StorageUtil.tasksToDtos(taskIds.stream().map(tasks::get).filter(Objects::nonNull).toList(), projectStorage);
     }
 
 }

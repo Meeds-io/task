@@ -19,6 +19,7 @@
 package org.exoplatform.task.service;
 
 import java.util.List;
+import java.util.Map;
 
 import org.exoplatform.commons.api.persistence.ExoTransactional;
 import org.exoplatform.services.security.Identity;
@@ -34,6 +35,18 @@ public interface LabelService {
   List<LabelDto> findLabelsByProject(long projectId, Identity currentUser, int offset, int limit);
 
   List<LabelDto> findLabelsByTask(TaskDto task, long projectId, Identity currentUser, int offset, int limit);
+
+  /**
+   * Reads the labels of several tasks at once: for each, those that
+   * {@link #findLabelsByTask} answers for the project of its status. It checks
+   * no access: give it only the tasks that a list returns to the user.
+   *
+   * @param tasks the tasks
+   * @param currentUser the user the labels are answered to
+   * @return the labels by task identifier; a task without labels may have no
+   *         entry
+   */
+  Map<Long, List<LabelDto>> findLabelsByTasks(List<TaskDto> tasks, Identity currentUser);
 
   LabelDto getLabel(long labelId);
 

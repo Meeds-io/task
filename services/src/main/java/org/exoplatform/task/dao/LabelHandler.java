@@ -18,6 +18,10 @@
  */
 package org.exoplatform.task.dao;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+
 import org.exoplatform.commons.api.persistence.GenericDAO;
 import org.exoplatform.commons.utils.ListAccess;
 import org.exoplatform.task.domain.Label;
@@ -34,5 +38,15 @@ public interface LabelHandler extends GenericDAO<Label, Long> {
   ListAccess<Label> findLabelsByTask(long taskId, long projectId);
 
   ListAccess<Label> findLabels(LabelQuery query);
+
+  /**
+   * Reads the labels of several tasks at once: those of the project of each
+   * task's status, ordered by label identifier. It checks no access: give it
+   * only the identifiers of the tasks that a list returns to its user.
+   *
+   * @param taskIds the tasks
+   * @return the labels of each of them that has any
+   */
+  Map<Long, List<Label>> findLabelsByTaskIds(Collection<Long> taskIds);
 }
 

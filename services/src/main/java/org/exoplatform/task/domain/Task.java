@@ -25,6 +25,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.hibernate.annotations.BatchSize;
+
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
@@ -191,11 +193,13 @@ public class Task implements Serializable {
 
   @ElementCollection(fetch = FetchType.LAZY)
   @CollectionTable(name = "TASK_TASK_COWORKERS", joinColumns = @JoinColumn(name = "TASK_ID"))
+  @BatchSize(size = 100)
   @EqualsAndHashCode.Exclude
   private Set<String> coworker;
 
   @ElementCollection(fetch = FetchType.LAZY)
   @CollectionTable(name = "TASK_TASK_WATCHERS", joinColumns = @JoinColumn(name = "TASK_ID"))
+  @BatchSize(size = 100)
   @EqualsAndHashCode.Exclude
   private Set<String> watcher;
 

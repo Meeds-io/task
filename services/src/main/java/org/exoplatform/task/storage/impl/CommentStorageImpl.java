@@ -112,6 +112,11 @@ public class CommentStorageImpl implements CommentStorage {
     }
 
     @Override
+    public Map<Long, Integer> countCommentsByTaskIds(Collection<Long> taskIds) {
+      return daoHandler.getCommentHandler().countCommentsByTaskIds(taskIds);
+    }
+
+    @Override
     public CommentDto addComment(TaskDto task, String username, String comment) throws EntityNotFoundException {
         CommentDto newComment = new CommentDto();
         newComment.setTask(task);

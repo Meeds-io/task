@@ -21,7 +21,13 @@ package org.exoplatform.task.dao.jpa;
 import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+
+import org.apache.commons.collections4.ListUtils;
 
 import org.exoplatform.commons.api.persistence.ExoTransactional;
 import org.exoplatform.commons.utils.ListAccess;
@@ -30,6 +36,11 @@ import org.exoplatform.task.dao.LabelQuery;
 import org.exoplatform.task.domain.Label;
 
 public class LabelDAOImpl extends CommonJPADAO<Label, Long> implements LabelHandler {
+
+  /** The labels of each task that belong to the project of its status. */
+  private static final String LABELS_OF_TASKS_QUERY =
+      "SELECT m.task.id, lbl FROM TaskLabel lbl JOIN lbl.tasks m JOIN FETCH lbl.project"
+          + " WHERE m.task.id IN (:taskIds) AND lbl.project = m.task.status.project ORDER BY lbl.id";
 
   @Override
   @ExoTransactional
@@ -85,6 +96,18 @@ public class LabelDAOImpl extends CommonJPADAO<Label, Long> implements LabelHand
     count.setParameter("projectId", projectId);
     count.setParameter("taskid", taskId);
     return new JPAQueryListAccess<Label>(Label.class, count, query);
+  }
+
+  @Override
+  public Map<Long, List<Label>> findLabelsByTaskIds(Collection<Long> taskIds) {
+    Map<Long, List<Label>> labels = new HashMap<>();
+    for (List<Long> batch : ListUtils.partition(taskIds.stream().distinct().toList(), IN_BATCH_SIZE)) {
+      getEntityManager().createQuery(LABELS_OF_TASKS_QUERY, Object[].class)
+                        .setParameter("taskIds", batch)
+                        .getResultList()
+                        .forEach(row -> labels.computeIfAbsent((Long) row[0], id -> new ArrayList<>()).add((Label) row[1]));
+    }
+    return labels;
   }
 
   @Override

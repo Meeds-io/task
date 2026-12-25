@@ -19,6 +19,7 @@
 package org.exoplatform.task.dao.jpa;
 
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections4.ListUtils;
 
 import org.exoplatform.commons.api.persistence.ExoTransactional;
 import org.exoplatform.commons.utils.ListAccess;
@@ -29,9 +30,11 @@ import org.exoplatform.task.dto.CommentsSummaryDto;
 import jakarta.persistence.NoResultException;
 import jakarta.persistence.TypedQuery;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,6 +60,25 @@ public class CommentDAOImpl extends CommonJPADAO<Comment, Long> implements Comme
    */
   private static final String LATEST_COMMENTS_QUERY = "SELECT c.task.id, c.createdTime, c.author, c.id FROM TaskComment c"
       + " WHERE c.task.id IN (:taskIds) AND c.createdTime IN (:createdTimes) ORDER BY c.id DESC";
+
+  /**
+   * For each of the given tasks that has comments, the number of its comments,
+   * replies not counted, as {@code Comment.countCommentOfTask} counts them.
+   */
+  private static final String TOP_COMMENTS_COUNTS_QUERY = "SELECT c.task.id, count(c) FROM TaskComment c"
+      + " WHERE c.task.id IN (:taskIds) AND c.parentComment IS NULL GROUP BY c.task.id";
+
+  @Override
+  public Map<Long, Integer> countCommentsByTaskIds(Collection<Long> taskIds) {
+    Map<Long, Integer> counts = new HashMap<>();
+    for (List<Long> batch : ListUtils.partition(new ArrayList<>(taskIds), IN_BATCH_SIZE)) {
+      getEntityManager().createQuery(TOP_COMMENTS_COUNTS_QUERY, Object[].class)
+                        .setParameter("taskIds", batch)
+                        .getResultList()
+                        .forEach(row -> counts.put((Long) row[0], ((Long) row[1]).intValue()));
+    }
+    return counts;
+  }
 
   @Override
   public void delete(Comment entity) {
