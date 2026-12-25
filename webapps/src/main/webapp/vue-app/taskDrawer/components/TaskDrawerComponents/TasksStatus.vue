@@ -55,6 +55,19 @@ export default {
       projectStatuses: [],
     };
   },
+  watch: {
+    /**
+     * Reads the project's statuses once the reader turns out to be allowed to
+     * edit the task: the drawer shows it read-only until its rights are read.
+     *
+     * @returns {void}
+     */
+    readOnly() {
+      if (!this.readOnly && this.task?.status?.project) {
+        this.getStatusesByProjectId(this.task);
+      }
+    },
+  },
   created() {
     // The list is attached inside this component: a press inside it is not an
     // outside press, and closing on it would hide the item before its click
@@ -99,7 +112,9 @@ export default {
     },
     /**
      * Shows the status of the task its drawer opens, among its project's
-     * statuses. Only the drawer that holds this field calls it.
+     * statuses, or alone when the task is read-only: its reader may be outside
+     * the project, whose statuses are then refused. Only the drawer that holds
+     * this field calls it.
      *
      * @param {object} task the task the drawer opens
      * @returns {void}
@@ -109,9 +124,12 @@ export default {
         return;
       }
       if (task.status != null && task.status.project) {
-        this.getStatusesByProjectId(task);
         if (task.status.name) {
           this.taskStatus = task.status.name;
+          this.projectStatuses = [{key: task.status.name, value: this.getI18nStatus(task.status.name)}];
+        }
+        if (!this.readOnly) {
+          this.getStatusesByProjectId(task);
         }
       } else {
         this.projectStatuses.push({key: 'ToDo', value: this.$t('exo.tasks.status.todo')});

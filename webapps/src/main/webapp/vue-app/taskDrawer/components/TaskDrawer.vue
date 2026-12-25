@@ -1290,8 +1290,12 @@ export default {
           if (menuActionsRequest !== this.menuActionsRequest) {
             return;
           }
-          this.enableDelete = data.managerIdentities.some(manager => manager.username === eXo.env.portal.userName);
-          this.enableClone = this.enableDelete || data.participatorIdentities.some(participator => participator.username === eXo.env.portal.userName);
+          // Whoever takes part in the project, manager or participant, deletes its tasks as the server lets them.
+          // The answer leaves out the list of a project with no manager, or with no participant
+          const inProject = [...(data.managerIdentities || []), ...(data.participatorIdentities || [])]
+            .some(identity => identity.username === eXo.env.portal.userName);
+          this.enableDelete = inProject;
+          this.enableClone = inProject;
           this.addMenuAction(menuActions, this.$t('label.delete'), 'uiIconTrash', this.enableDelete, 'deleteTask', 10);
           this.addMenuAction(menuActions, this.$t('label.clone'), 'uiIconCloneNode', this.enableClone, 'cloneTask', 20);
           menuActions.sort((a, b) => a.rank - b.rank);
