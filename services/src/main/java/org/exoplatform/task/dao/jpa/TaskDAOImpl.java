@@ -52,7 +52,12 @@ import org.exoplatform.task.domain.Task;
 
 public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler {
 
-  private static final Log log = ExoLogger.getExoLogger(TaskDAOImpl.class);
+  private static final Log    log                     = ExoLogger.getExoLogger(TaskDAOImpl.class);
+
+  private static final String COWORKER_TASK_IDS       =
+                                                "SELECT t.id FROM TaskTask t JOIN t.coworker c WHERE c = :userName";
+
+  private static final String OPEN_COWORKER_TASK_IDS  = COWORKER_TASK_IDS + " AND t.completed = false";
 
   public TaskDAOImpl() {
   }
@@ -292,6 +297,14 @@ public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler
     query.setParameter("taskid", taskid);
     List<String> tags = query.getResultList();
     return new HashSet<String>(tags);
+  }
+
+  @Override
+  public List<Long> findCoworkerTaskIds(String username, boolean openOnly, int limit) {
+    TypedQuery<Long> query = getEntityManager().createQuery(openOnly ? OPEN_COWORKER_TASK_IDS : COWORKER_TASK_IDS, Long.class);
+    query.setParameter("userName", username);
+    query.setMaxResults(limit);
+    return query.getResultList();
   }
 
   @Override
