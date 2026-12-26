@@ -24,6 +24,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -40,6 +41,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import javax.ws.rs.core.Response;
@@ -288,13 +290,11 @@ public class TestProjectRestService {
                                                                    favoriteService);
     Identity john = new Identity("john", Arrays.asList(new MembershipEntry("/platform/users", "member")));
     ConversationState.setCurrent(new ConversationState(john));
-    ProjectDto spaceProject = new ProjectDto();
-    spaceProject.setId(1);
-    spaceProject.setManager(new HashSet<>(Arrays.asList("john", "manager:/spaces/team")));
-    ProjectDto keptProject = new ProjectDto();
-    keptProject.setId(2);
-    keptProject.setParticipator(new HashSet<>(Arrays.asList("john")));
-    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenReturn(Arrays.asList(spaceProject, keptProject));
+    // a space project naming the user as manager, and a project naming the user as participant only
+    when(projectService.getManagersOfProjectsNamingUser("john", false)).thenReturn(Map.of(1L,
+                                                                                         Set.of("john", "manager:/spaces/team"),
+                                                                                         2L,
+                                                                                         Set.of()));
     ArgumentCaptor<ProjectQuery> query = ArgumentCaptor.forClass(ProjectQuery.class);
     when(projectService.findProjects(query.capture(), eq(0), eq(20))).thenReturn(new ArrayList<>());
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(25);
@@ -321,20 +321,11 @@ public class TestProjectRestService {
     ProjectRestService projectRestService = projectRestService();
     Identity john = new Identity("john", Arrays.asList(new MembershipEntry("/platform/users", "member")));
     ConversationState.setCurrent(new ConversationState(john));
-    ProjectDto spaceProject = new ProjectDto();
-    spaceProject.setId(1);
-    spaceProject.setManager(new HashSet<>(Arrays.asList("john", "manager:/spaces/team")));
-    ProjectDto keptProject = new ProjectDto();
-    keptProject.setId(2);
-    keptProject.setManager(new HashSet<>(Arrays.asList("john")));
-    ProjectDto participantOnlyProject = new ProjectDto();
-    participantOnlyProject.setId(3);
-    participantOnlyProject.setParticipator(new HashSet<>(Arrays.asList("john")));
-    // the lookup answers by its own condition: the participant-only project comes back only when the lookup is not manager-only
-    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenAnswer(invocation -> {
-      Condition lookup = ((ProjectQuery) invocation.getArgument(0)).getCondition();
-      boolean managerOnly = valuesOf(lookup, Conditions.MANAGER).contains("john") && valuesOf(lookup, Conditions.PARTICIPATOR).isEmpty();
-      return managerOnly ? Arrays.asList(spaceProject, keptProject) : Arrays.asList(spaceProject, keptProject, participantOnlyProject);
+    // the lookup answers by its own condition: the participant-only project 3 comes back only when the lookup is not manager-only
+    when(projectService.getManagersOfProjectsNamingUser(eq("john"), anyBoolean())).thenAnswer(invocation -> {
+      Map<Long, Set<String>> managed = Map.of(1L, Set.of("john", "manager:/spaces/team"), 2L, Set.of("john"));
+      boolean managerOnly = invocation.getArgument(1);
+      return managerOnly ? managed : Map.of(1L, managed.get(1L), 2L, managed.get(2L), 3L, Set.of());
     });
     ArgumentCaptor<ProjectQuery> query = ArgumentCaptor.forClass(ProjectQuery.class);
     when(projectService.findProjects(query.capture(), eq(0), eq(20))).thenReturn(new ArrayList<>());
@@ -362,13 +353,11 @@ public class TestProjectRestService {
     ProjectRestService projectRestService = projectRestService();
     Identity john = new Identity("john", Arrays.asList(new MembershipEntry("/platform/users", "member")));
     ConversationState.setCurrent(new ConversationState(john));
-    ProjectDto spaceProject = new ProjectDto();
-    spaceProject.setId(1);
-    spaceProject.setManager(new HashSet<>(Arrays.asList("john", "manager:/spaces/team")));
-    ProjectDto keptProject = new ProjectDto();
-    keptProject.setId(2);
-    keptProject.setParticipator(new HashSet<>(Arrays.asList("john")));
-    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenReturn(Arrays.asList(spaceProject, keptProject));
+    // a space project naming the user as manager, and a project naming the user as participant only
+    when(projectService.getManagersOfProjectsNamingUser("john", false)).thenReturn(Map.of(1L,
+                                                                                         Set.of("john", "manager:/spaces/team"),
+                                                                                         2L,
+                                                                                         Set.of()));
     ArgumentCaptor<List<String>> pageMemberships = ArgumentCaptor.forClass(List.class);
     ArgumentCaptor<List<Long>> pageIds = ArgumentCaptor.forClass(List.class);
     when(projectService.findNotEmptyProjects(pageMemberships.capture(), pageIds.capture(), eq(""), eq(0), eq(20))).thenReturn(new ArrayList<>());
@@ -475,11 +464,8 @@ public class TestProjectRestService {
     ConversationState.setCurrent(new ConversationState(new Identity("mary",
                                                                     Arrays.asList(new MembershipEntry("/spaces/space1",
                                                                                                       "member")))));
-    ProjectDto namedProject = new ProjectDto();
-    namedProject.setId(7);
-    namedProject.setManager(new HashSet<>(Arrays.asList("manager:/spaces/space1")));
-    namedProject.setParticipator(new HashSet<>(Arrays.asList("mary")));
-    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenReturn(Arrays.asList(namedProject));
+    // a project of the space naming the user as participant
+    when(projectService.getManagersOfProjectsNamingUser("mary", false)).thenReturn(Map.of(7L, Set.of("manager:/spaces/space1")));
     ArgumentCaptor<ProjectQuery> query = ArgumentCaptor.forClass(ProjectQuery.class);
     when(projectService.findProjects(query.capture(), eq(0), eq(10))).thenReturn(new ArrayList<>());
 

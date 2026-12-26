@@ -672,7 +672,8 @@ public final class ProjectUtil {
    * member of the space ({@link ProjectDto#isMemberOfProjectSpaces}). A listing
    * query selects these projects by identifier, next to the memberships of
    * {@link UserUtil#getMembershipsWithoutUserId}, so that its pages and its
-   * total count only what the user can see.
+   * total count only what the user can see. These projects are read in one
+   * statement, whatever their number.
    *
    * @param projectService the project service
    * @param user the user
@@ -692,16 +693,11 @@ public final class ProjectUtil {
    * @return the identifiers of the projects
    */
   public static List<Long> getProjectIdsNamingUser(ProjectService projectService, Identity user, boolean managerOnly) {
-    ProjectQuery query = new ProjectQuery();
-    if (managerOnly) {
-      query.setManager(Collections.singletonList(user.getUserId()));
-    } else {
-      query.setMembership(Collections.singletonList(user.getUserId()));
-    }
-    return projectService.findProjects(query, 0, -1)
+    return projectService.getManagersOfProjectsNamingUser(user.getUserId(), managerOnly)
+                         .entrySet()
                          .stream()
-                         .filter(project -> project.isMemberOfProjectSpaces(user))
-                         .map(ProjectDto::getId)
+                         .filter(project -> ProjectDto.isMemberOfProjectSpaces(project.getValue(), user))
+                         .map(Map.Entry::getKey)
                          .toList();
   }
 

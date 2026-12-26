@@ -137,6 +137,15 @@ public class ProjectStorageImpl implements ProjectStorage {
     }
 
     @Override
+    public Map<Long, Set<String>> getManagersOfProjectsNamingUser(String userName, boolean managerOnly) {
+        try {
+            return daoHandler.getProjectHandler().findManagersOfProjectsNamingUser(userName, managerOnly);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("The projects of the user can't be read", e);
+        }
+    }
+
+    @Override
     public int countProjects(ProjectQuery query) {
         try {
             return daoHandler.getProjectHandler().findProjects(query).getSize();

@@ -146,8 +146,21 @@ public class ProjectDto implements Serializable {
      * @return false when the project belongs to a space the user has left
      */
     public boolean isMemberOfProjectSpaces(Identity user) {
+        return isMemberOfProjectSpaces(getManager(), user);
+    }
+
+    /**
+     * The condition of {@link #isMemberOfProjectSpaces(Identity)} for a project
+     * of which only the manager entries are read: the participant entries
+     * decide nothing.
+     *
+     * @param managers the manager entries of the project, may be null
+     * @param user the identity of the user named by id
+     * @return false when the project belongs to a space the user has left
+     */
+    public static boolean isMemberOfProjectSpaces(Set<String> managers, Identity user) {
         Set<String> spaceGroups = new HashSet<String>();
-        collectSpaceGroups(getManager(), spaceGroups);
+        collectSpaceGroups(managers, spaceGroups);
         if (spaceGroups.isEmpty()) {
             return true;
         }
