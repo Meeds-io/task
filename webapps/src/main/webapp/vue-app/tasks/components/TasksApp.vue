@@ -300,7 +300,17 @@ export default {
     openSeeAll() {
       const target = this.$root?.settings?.sameTab ? '_self' : '_blank';
       const url = this.$root?.settings?.seeAllUrl;
-      window.open(url, target);
+      if (this.isWebAddress(url)) {
+        window.open(url, target);
+      }
+    },
+    isWebAddress(url) {
+      // resolved as the browser resolves it: an address of the site takes the protocol of the page
+      try {
+        return /^https?:$/.test(new URL(url, window.location.href).protocol);
+      } catch (e) {
+        return false;
+      }
     },
     getMyOverDueTasks() {
       const task = {
