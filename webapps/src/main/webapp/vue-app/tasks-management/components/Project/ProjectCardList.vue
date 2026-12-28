@@ -183,6 +183,12 @@ export default {
     this.$root.$on('update-projects-list', () => {
       this.searchProjects();
     });
+    // Tasks changed on a board change its card: the list is read again
+    document.addEventListener('hideProjectTasks', () => {
+      if (!this.loadingProjects) {
+        this.searchProjects();
+      }
+    });
   },
   methods: {
     searchProjects() {

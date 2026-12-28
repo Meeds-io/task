@@ -234,7 +234,6 @@ export default {
         { class: 'yellow' },
         { class: 'plum' },
       ],
-      managerIdentities: this.project && this.project.managerIdentities,
       maxDisplayedManagers: MAX_DISPLAYED_MANAGERS,
       managerUsers: [],
     };
@@ -253,6 +252,9 @@ export default {
       return this.project && this.project.spaceDetails && this.project.spaceDetails.id
         && String(this.project.spaceDetails.id);
     },
+    managerIdentities() {
+      return this.project && this.project.managerIdentities;
+    },
     avatarToDisplay () {
       const projectManagersList = [];
       if ( this.managerIdentities && this.managerIdentities.length ) {
@@ -262,6 +264,12 @@ export default {
         });
       }
       return projectManagersList;
+    },
+    // What the list gives to draw the managers: a reload that gives the same
+    // keeps their avatars, with the details already retrieved
+    listedManagersKey() {
+      return JSON.stringify((this.managerIdentities || []).map(({username, displayName, avatar, enable, deleted}) =>
+        [username, displayName, avatar, enable, deleted]));
     },
     space() {
       return this.project && this.project.spaceCard;
@@ -297,7 +305,7 @@ export default {
     },
   },
   watch: {
-    avatarToDisplay: {
+    listedManagersKey: {
       immediate: true,
       handler() {
         // The list's fields draw the avatars. Every field the avatar checks is
@@ -328,9 +336,6 @@ export default {
           this.displayActionMenu = false;
         }, this.waitTimeUntilCloseMenu);
       }
-    });
-    this.$root.$on('update-projects-list-avatar',managerIdentities =>{
-      this.project.managerIdentities=managerIdentities;
     });
   },
   methods: {
