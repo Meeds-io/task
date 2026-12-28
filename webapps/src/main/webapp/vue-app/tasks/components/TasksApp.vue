@@ -167,6 +167,7 @@
 <script>
 import {filterTasksList} from '../../../js/tasksService';
 import '../../taskCommentsDrawer/initComponents';
+import {getTasksPageUrl, isWebAddress} from '../seeAllAddress.js';
 
 export default {
 
@@ -300,17 +301,8 @@ export default {
     openSeeAll() {
       const target = this.$root?.settings?.sameTab ? '_self' : '_blank';
       const url = this.$root?.settings?.seeAllUrl;
-      if (this.isWebAddress(url)) {
-        window.open(url, target);
-      }
-    },
-    isWebAddress(url) {
-      // resolved as the browser resolves it: an address of the site takes the protocol of the page
-      try {
-        return /^https?:$/.test(new URL(url, window.location.href).protocol);
-      } catch (e) {
-        return false;
-      }
+      // an empty address, or one that "See all" doesn't open, leads to the tasks page
+      window.open(url && isWebAddress(url) ? url : getTasksPageUrl(), target);
     },
     getMyOverDueTasks() {
       const task = {
