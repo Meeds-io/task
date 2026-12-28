@@ -21,6 +21,7 @@ package org.exoplatform.task.storage.impl;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -86,6 +87,13 @@ public class LabelStorageImpl implements LabelStorage {
     } catch (Exception e) {
       return new ArrayList<LabelDto>();
     }
+  }
+
+  @Override
+  public Map<Long, List<LabelDto>> findLabelsByTasks(List<TaskDto> tasks, Identity currentUser, ProjectStorage projectStorage) {
+    Map<Long, List<Label>> labels = daoHandler.getLabelHandler()
+                                              .findLabelsByTaskIds(tasks.stream().map(TaskDto::getId).toList());
+    return StorageUtil.labelsToDtos(tasks, labels, currentUser, projectStorage);
   }
 
   @Override

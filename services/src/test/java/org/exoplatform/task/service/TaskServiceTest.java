@@ -561,6 +561,7 @@ public class TaskServiceTest {
     TaskDto taskDto = taskStorage.createTask(TestDtoUtils.getDefaultTask());
     String currentUserId = "root";
     when(taskSearchConnector.search(any(TaskSearchFilter.class))).thenReturn(List.of(taskDto.getId()));
+    when(taskHandler.findTasksByIds(List.of(taskDto.getId()))).thenReturn(List.of(TestUtils.getDefaultTask()));
     List<TaskDto> result = taskService.findTasksByMemberShips(currentUserId, new ArrayList<>(), "Default task", 10);
 
     assertEquals(1, result.size());

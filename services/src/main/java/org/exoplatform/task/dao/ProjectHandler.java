@@ -18,7 +18,10 @@
  */
 package org.exoplatform.task.dao;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.exoplatform.commons.api.persistence.GenericDAO;
 import org.exoplatform.commons.utils.ListAccess;
@@ -60,4 +63,20 @@ public interface ProjectHandler extends GenericDAO<Project, Long> {
   ListAccess<Project> findAllByMembershipsAndKeyword(List<String> membership, String keyword, OrderBy order);
 
   ListAccess<Project> findProjects(ProjectQuery query);
+
+  /**
+   * Reads the managers of several projects at once. It checks no access.
+   *
+   * @param projectIds the projects
+   * @return the managers of each of them that has any
+   */
+  Map<Long, Set<String>> findManagers(Collection<Long> projectIds);
+
+  /**
+   * Reads the participators of several projects at once. It checks no access.
+   *
+   * @param projectIds the projects
+   * @return the participators of each of them that has any
+   */
+  Map<Long, Set<String>> findParticipators(Collection<Long> projectIds);
 }
