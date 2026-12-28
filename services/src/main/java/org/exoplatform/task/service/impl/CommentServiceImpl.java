@@ -71,6 +71,11 @@ public class CommentServiceImpl implements CommentService {
     }
 
     @Override
+    public Map<Long, Integer> countCommentsByTaskIds(Collection<Long> taskIds) {
+      return commentStorage.countCommentsByTaskIds(taskIds);
+    }
+
+    @Override
     public int countComments(long taskId) {
         return commentStorage.countComments(taskId);
     }

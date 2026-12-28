@@ -44,6 +44,16 @@ public interface CommentService {
   int countComments(long taskId);
 
   /**
+   * Counts the comments of several tasks at once, replies not counted, as
+   * {@link #countComments(long)} does. It checks no access: give it only the
+   * identifiers of the tasks that a list returns to its user.
+   *
+   * @param taskIds the tasks
+   * @return the number of comments of each of them that has any
+   */
+  Map<Long, Integer> countCommentsByTaskIds(Collection<Long> taskIds);
+
+  /**
    * Fetch sub comments of designed comments
    *
    * @param listComments the given list of comments.
