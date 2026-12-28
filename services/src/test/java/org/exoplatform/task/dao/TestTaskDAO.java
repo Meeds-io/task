@@ -104,6 +104,10 @@ public class TestTaskDAO extends AbstractTest {
   private static final String[] OTHER_TASKS  = { "Named in a space left", "In a space left", "In a project of others",
       "Personal of someone else" };
 
+  /** The titles of the open tasks of the viewer's space, with those of {@link #addSpaceTasks} */
+  private static final String[] SPACE_TASKS  = { "Through a space", "Through every right", "In a second project of the space",
+      "In a third project of the space" };
+
   @Before
   public void setup() {
     PortalContainer container = PortalContainer.getInstance();
@@ -945,7 +949,7 @@ public class TestTaskDAO extends AbstractTest {
     labelHandler.create(mine);
     Label alsoMine = new Label("also mine", VIEWER, scene.get("Through a space").getStatus().getProject());
     labelHandler.create(alsoMine);
-    for (String title : new String[] { "As assignee", "Through a space", "Named in a space left", "In a project of others" }) {
+    for (String title : Stream.concat(Arrays.stream(VIEWER_TASKS), Arrays.stream(OTHER_TASKS)).toList()) {
       daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(mine, scene.get(title)));
     }
     daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(alsoMine, scene.get("As assignee")));
@@ -953,13 +957,62 @@ public class TestTaskDAO extends AbstractTest {
 
     // a label is read with a negative number that is neither incoming nor to do
     for (long projectId : new long[] { -3, -4 }) {
-      assertListed(filter(viewer, projectId, null, null, null, null, mine.getId(), null, false, 100),
-                   "As assignee",
-                   "Through a space");
+      assertListed(filter(viewer, projectId, null, null, null, null, mine.getId(), null, false, 100), VIEWER_TASKS);
       // every label of the user: a task that has two of them is listed once
-      assertListed(filter(viewer, projectId, null, null, null, null, 0L, null, false, 100),
-                   "As assignee",
-                   "Through a space");
+      assertListed(filter(viewer, projectId, null, null, null, null, 0L, null, false, 100), VIEWER_TASKS);
+    }
+  }
+
+  @Test
+  public void testFilterListsTheTasksOfASpaceTheUserCanView() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    addSpaceTasks(scene);
+
+    assertPages(viewer(), 0, "/spaces/team", null, SPACE_TASKS);
+    assertPages(identity(STRANGER, "member:/platform/users"), 0, "/spaces/team", null);
+    // the viewer is named on a project of a space they left
+    assertPages(viewer(), 0, "/spaces/left", null);
+  }
+
+  @Test
+  public void testFilterListsTheTasksOfEveryProjectTheUserCanView() throws Exception {
+    createFilterScene();
+
+    assertPages(viewer(),
+                0,
+                null,
+                null,
+                "As manager through a membership",
+                "As participator through a membership",
+                "As manager by name",
+                "As participator by name",
+                "Through a space",
+                "Through every right");
+    assertPages(identity(STRANGER, "member:/platform/users"), 0, null, null);
+  }
+
+  @Test
+  public void testFilterListsTheWatchedTasksOfASpaceTheUserCanView() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    addSpaceTasks(scene);
+
+    assertPages(viewer(), -3, "/spaces/team", null, SPACE_TASKS);
+    assertPages(identity(STRANGER, "member:/platform/users"), -3, "/spaces/team", null);
+    assertPages(viewer(), -3, "/spaces/left", null);
+  }
+
+  @Test
+  public void testFilterListsTheTasksOfALabelInASpaceTheUserCanView() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    addSpaceTasks(scene);
+    Label mine = new Label("mine", VIEWER, scene.get("Through a space").getStatus().getProject());
+    labelHandler.create(mine);
+    scene.values().forEach(task -> daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(mine, task)));
+
+    for (long labelId : new long[] { mine.getId(), 0 }) {
+      assertPages(viewer(), -4, "/spaces/team", labelId, SPACE_TASKS);
+      assertPages(identity(STRANGER, "member:/platform/users"), -4, "/spaces/team", labelId);
+      assertPages(viewer(), -4, "/spaces/left", labelId);
     }
   }
 
@@ -1116,6 +1169,14 @@ public class TestTaskDAO extends AbstractTest {
     return scene;
   }
 
+  /** Two more tasks of the space of {@link #createFilterScene()}, each in a project of its own */
+  private void addSpaceTasks(Map<String, Task> scene) {
+    for (String title : new String[] { "In a second project of the space", "In a third project of the space" }) {
+      Status status = createStatus(Set.of("manager:/spaces/team"), Set.of("member:/spaces/team"));
+      save(scene, sceneTask(title, status, OTHER, OTHER));
+    }
+  }
+
   private Status createStatus(Set<String> managers, Set<String> participators) {
     Project project = new Project();
     project.setName("Project " + managers + participators);
@@ -1193,6 +1254,55 @@ public class TestTaskDAO extends AbstractTest {
                                    null,
                                    0,
                                    limit);
+  }
+
+  /**
+   * Reads a view of the filter page by page, two tasks at a time and by title,
+   * and checks the listed tasks and the size each page gives. The project tree
+   * is read for the user of the current conversation, as in a request.
+   */
+  private void assertPages(Identity identity,
+                           long projectId,
+                           String spaceGroupId,
+                           Long labelId,
+                           String... titles) throws Exception {
+    ConversationState previous = ConversationState.getCurrent();
+    ConversationState.setCurrent(new ConversationState(identity));
+    try {
+      List<String> listed = new ArrayList<>();
+      int offset = 0;
+      do {
+        TasksList page = taskService.filterTasks(null,
+                                                 projectId,
+                                                 null,
+                                                 null,
+                                                 null,
+                                                 null,
+                                                 null,
+                                                 null,
+                                                 projectId == -3 ? List.of(identity.getUserId()) : null,
+                                                 labelId,
+                                                 null,
+                                                 identity,
+                                                 null,
+                                                 spaceGroupId,
+                                                 TimeZone.getDefault(),
+                                                 false,
+                                                 true,
+                                                 false,
+                                                 false,
+                                                 TaskUtil.TITLE,
+                                                 null,
+                                                 offset,
+                                                 2);
+        assertEquals(titles.length, page.getTasksSize());
+        page.getListTasks().forEach(task -> listed.add(task.getTitle()));
+        offset += 2;
+      } while (offset < titles.length);
+      assertEquals(Arrays.stream(titles).sorted().toList(), listed.stream().sorted().toList());
+    } finally {
+      ConversationState.setCurrent(previous);
+    }
   }
 
   private List<TaskDto> watchedPage(Identity identity, String orderBy, int offset, int limit) throws Exception {

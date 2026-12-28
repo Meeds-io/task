@@ -90,13 +90,10 @@ public class TaskServiceImpl implements TaskService {
 
     private ListenerService listenerService;
 
-    private ProjectService projectService;
-
     public TaskServiceImpl(TaskStorage taskStorage, DAOHandler daoHandler, ListenerService listenerService) {
         this.taskStorage = taskStorage;
         this.daoHandler = daoHandler;
         this.listenerService = listenerService;
-        this.projectService = projectService;
     }
 
     @Override
@@ -484,7 +481,9 @@ public class TaskServiceImpl implements TaskService {
         List<Long> spaceProjectIds = null;
         if (space_group_id != null) {
             spaceProjectIds = new LinkedList<Long>();
-            List<ProjectDto> projects = ProjectUtil.flattenTree(ProjectUtil.getProjectTree(space_group_id, projectService,offset,limit), projectService,offset,limit);
+            ProjectService projectService = getProjectService();
+            // All the projects: offset and limit page the tasks
+            List<ProjectDto> projects = ProjectUtil.flattenTree(ProjectUtil.getProjectTree(space_group_id, projectService,0,-1), projectService,0,-1);
             for (ProjectDto p : projects) {
                 if (p.canView(currIdentity)) {
                     spaceProjectIds.add(p.getId());
@@ -494,7 +493,8 @@ public class TaskServiceImpl implements TaskService {
         List<Long> allProjectIds = null;
         if (projectId == 0) {
             allProjectIds = new LinkedList<Long>();
-            List<ProjectDto> projects = ProjectUtil.flattenTree(ProjectUtil.getProjectTree(null, projectService,offset,limit), projectService,offset,limit);
+            ProjectService projectService = getProjectService();
+            List<ProjectDto> projects = ProjectUtil.flattenTree(ProjectUtil.getProjectTree(null, projectService,0,-1), projectService,0,-1);
             for (ProjectDto p : projects) {
                 if (p.canView(currIdentity)) {
                     allProjectIds.add(p.getId());
@@ -631,6 +631,9 @@ public class TaskServiceImpl implements TaskService {
             restrictToOpenableTasks(taskQuery, currIdentity);
             taskQuery.setOrderBy(Arrays.asList(order));
         } else if (projectId == ProjectUtil.WATCHED_PROJECT_ID) {
+            if (spaceProjectIds != null) {
+                taskQuery.setProjectIds(spaceProjectIds);
+            }
             restrictToOpenableTasks(taskQuery, currIdentity);
             // The task id keeps one order from one page to the next
             OrderBy byTask = new OrderBy.DESC("id");
@@ -860,9 +863,13 @@ public class TaskServiceImpl implements TaskService {
      */
     private void restrictToOpenableTasks(TaskQuery taskQuery, Identity identity) {
       if (!UserUtil.isPlatformAdmin(identity)) {
-        ProjectService projects = ExoContainerContext.getService(ProjectService.class);
-        taskQuery.setAccessible(identity, ProjectUtil.getProjectIdsNamingUser(projects, identity));
+        taskQuery.setAccessible(identity, ProjectUtil.getProjectIdsNamingUser(getProjectService(), identity));
       }
+    }
+
+    // Looked up, not injected: ProjectServiceImpl depends on TaskService
+    private ProjectService getProjectService() {
+      return ExoContainerContext.getService(ProjectService.class);
     }
 
     /**
