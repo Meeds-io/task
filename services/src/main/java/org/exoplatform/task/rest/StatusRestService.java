@@ -188,7 +188,7 @@ public class StatusRestService implements ResourceContainer {
     try {
       statusService.removeStatus(statusId, getCurrentIdentity());
       return Response.ok(Response.Status.OK).entity("Deleted").build();
-    } catch (ObjectNotFoundException e) {
+    } catch (ObjectNotFoundException | EntityNotFoundException e) {
       return Response.status(Response.Status.NOT_FOUND).build();
     } catch (IllegalAccessException e) {
       return Response.status(Response.Status.UNAUTHORIZED).build();

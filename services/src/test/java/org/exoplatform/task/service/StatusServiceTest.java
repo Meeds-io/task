@@ -22,7 +22,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -44,6 +47,7 @@ import org.junit.function.ThrowingRunnable;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.MockitoJUnitRunner;
@@ -111,6 +115,9 @@ public class StatusServiceTest {
 
     @Captor
     ArgumentCaptor<Task> taskCaptor;
+
+    @Captor
+    ArgumentCaptor<ProjectDto> projectCaptor;
 
     PortalContainer                 container;
 
@@ -388,8 +395,91 @@ public class StatusServiceTest {
         assertThrows(IllegalAccessException.class, () -> statusService.createStatus(4L, "Review", editor));
         assertThrows(IllegalAccessException.class, () -> statusService.updateStatus(40L, "Closed", editor));
         assertThrows(IllegalAccessException.class,
+                     () -> statusService.addStatuses(Arrays.asList(entry(null, "Review", 1, 4L)), editor));
+        assertThrows(IllegalAccessException.class,
                      () -> statusService.moveStatuses(Arrays.asList(entry(40L, "ToDo", 1, 4L)), editor));
         verifyNothingWritten();
+    }
+
+    @Test
+    public void aStatusOfASubProjectIsDeletedByAUserWhoCanEditItButNotItsParent() throws Exception {
+        Project parent = givenProject(3L, "mary");
+        Project subProject = givenProject(4L, editor.getUserId());
+        subProject.setParent(parent);
+        givenStatus(40L, "ToDo", 0, subProject);
+        givenStatus(41L, "Done", 1, subProject);
+        List<Status> columns = Arrays.asList(statusHandler.find(40L), statusHandler.find(41L));
+        when(statusHandler.getStatuses(4L)).thenReturn(columns);
+
+        statusService.removeStatus(41L, editor);
+
+        verify(statusHandler).delete(statusCaptor.capture());
+        assertEquals(41L, statusCaptor.getValue().getId());
+    }
+
+    @Test
+    public void theDeletionOfAStatusIsBroadcastOnceItIsDone() throws Exception {
+        givenTwoProjects();
+        List<Status> columns = Arrays.asList(statusHandler.find(10L), statusHandler.find(11L));
+        when(statusHandler.getStatuses(OWN_PROJECT_ID)).thenReturn(columns);
+
+        statusService.removeStatus(11L, editor);
+
+        InOrder deletionThenEvent = inOrder(statusHandler, listenerService);
+        deletionThenEvent.verify(statusHandler).delete(any(Status.class));
+        deletionThenEvent.verify(listenerService)
+                         .broadcast(eq("exo.project.projectModified"), isNull(), projectCaptor.capture());
+        assertEquals(OWN_PROJECT_ID, projectCaptor.getValue().getId());
+    }
+
+    @Test
+    public void theNameOfAMovedStatusIsTrimmed() throws Exception {
+        givenTwoProjects();
+
+        statusService.moveStatuses(Arrays.asList(entry(11L, " Closed ", 0, OWN_PROJECT_ID)), editor);
+
+        verify(statusHandler).update(statusCaptor.capture());
+        assertStatus(statusCaptor.getValue(), "Closed", 0, OWN_PROJECT_ID);
+    }
+
+    @Test
+    public void aNameAnotherStatusCarriesIsRefusedWhateverItsCase() {
+        givenTwoProjects();
+        givenColumnsOfTheOwnProject(10L, 11L);
+
+        assertThrows(NotAllowedOperationOnEntityException.class, () -> statusService.updateStatus(11L, "TODO", editor));
+        assertThrows(NotAllowedOperationOnEntityException.class,
+                     () -> statusService.moveStatuses(Arrays.asList(entry(11L, "todo ", 0, OWN_PROJECT_ID)), editor));
+        verifyNothingWritten();
+    }
+
+    @Test
+    public void aStatusIsRenamedToItsOwnNameInAnotherCase() throws Exception {
+        givenTwoProjects();
+        givenColumnsOfTheOwnProject(10L, 11L);
+
+        statusService.updateStatus(11L, "DONE", editor);
+
+        verify(statusHandler).update(statusCaptor.capture());
+        assertStatus(statusCaptor.getValue(), "DONE", 1, OWN_PROJECT_ID);
+    }
+
+    @Test
+    public void statusesWhoseNamesDifferByTheirCaseAreStillMoved() throws Exception {
+        givenTwoProjects();
+        Project own = statusHandler.find(10L).getProject();
+        givenStatus(12L, "todo", 2, own);
+        givenColumnsOfTheOwnProject(10L, 11L, 12L);
+
+        statusService.moveStatuses(Arrays.asList(entry(10L, "ToDo", 2, OWN_PROJECT_ID),
+                                                 entry(12L, "todo", 0, OWN_PROJECT_ID)),
+                                   editor);
+
+        verify(statusHandler, times(2)).update(statusCaptor.capture());
+        assertStatus(statusCaptor.getAllValues().get(0), "ToDo", 2, OWN_PROJECT_ID);
+        assertStatus(statusCaptor.getAllValues().get(1), "todo", 0, OWN_PROJECT_ID);
+        // The exact name of the other one is still refused
+        assertThrows(NotAllowedOperationOnEntityException.class, () -> statusService.updateStatus(12L, "ToDo", editor));
     }
 
     @Test
@@ -498,6 +588,11 @@ public class StatusServiceTest {
 
     private void givenStatus(long id, String name, int rank, Project project) {
         when(statusHandler.find(id)).thenReturn(new Status(id, name, rank, project));
+    }
+
+    private void givenColumnsOfTheOwnProject(long... ids) {
+        List<Status> columns = Arrays.stream(ids).mapToObj(statusHandler::find).toList();
+        when(statusHandler.getStatuses(OWN_PROJECT_ID)).thenReturn(columns);
     }
 
     private StatusDto entry(Long id, String name, Integer rank, long projectId) {

@@ -237,6 +237,7 @@ public class StatusServiceImpl implements StatusService {
             throw new IllegalAccessException("The user can't edit the project of the status " + statusId);
         }
         deleteStatus(statusId);
+        broadcastProjectModified(status.getProject());
     }
 
     /**
@@ -271,7 +272,7 @@ public class StatusServiceImpl implements StatusService {
                     throw new IllegalArgumentException("task.status.list.severalProjects");
                 }
                 if (!Objects.equals(storedStatus.getRank(), status.getRank())) {
-                    storedStatus.setName(status.getName());
+                    storedStatus.setName(StringUtils.trim(status.getName()));
                     storedStatus.setRank(status.getRank());
                     changes.add(storedStatus);
                 }

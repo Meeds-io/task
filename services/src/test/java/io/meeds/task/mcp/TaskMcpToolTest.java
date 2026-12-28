@@ -170,6 +170,10 @@ public class TaskMcpToolTest {
 
   private static final long       PROJECT_ID   = 45L;
 
+  private static final String     COLUMNS_NOT_EDITABLE =
+                                                        "The columns of the task project with identifier '45' can't be changed by the user 'root': "
+                                                            + "the right to edit the project, and its parent project for a sub-project, is needed";
+
   private static final long       TASK_ID      = 12L;
   private static final long       TARGET_PROJECT_ID = 46L;
 
@@ -1581,7 +1585,7 @@ public class TaskMcpToolTest {
     doThrow(new IllegalAccessException("refused")).when(statusService).createStatus(PROJECT_ID, "Review", currentIdentity);
     IllegalAccessException refused = assertThrows(IllegalAccessException.class,
                                                   () -> tool.createProjectStatus(PROJECT_ID, "Review"));
-    assertEquals("Task project with identifier '45' is not editable by the user 'root'", refused.getMessage());
+    assertEquals(COLUMNS_NOT_EDITABLE, refused.getMessage());
 
     doThrow(new ObjectNotFoundException("missing")).when(statusService).createStatus(PROJECT_ID, "Review", currentIdentity);
     ObjectNotFoundException missing = assertThrows(ObjectNotFoundException.class,
@@ -1609,7 +1613,16 @@ public class TaskMcpToolTest {
     when(statusService.getStatus(20L, currentIdentity)).thenReturn(status);
     doThrow(new IllegalAccessException("refused")).when(statusService).updateStatus(20L, "Closed", currentIdentity);
     IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.renameProjectStatus(20L, "Closed"));
-    assertEquals("Task project with identifier '45' is not editable by the user 'root'", refused.getMessage());
+    assertEquals(COLUMNS_NOT_EDITABLE, refused.getMessage());
+  }
+
+  @Test
+  public void theColumnToolsStateTheRightOnTheParentProject() throws Exception {// NOSONAR
+    for (String name : List.of("create_project_status", "rename_project_status")) {
+      assertTrue(name,
+                 toolDefinition(name).getString("description")
+                                     .contains("the right to edit the project and, for a sub-project, its parent project"));
+    }
   }
 
   @Test

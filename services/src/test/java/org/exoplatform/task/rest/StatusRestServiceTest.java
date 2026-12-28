@@ -46,6 +46,7 @@ import org.exoplatform.services.security.ConversationState;
 import org.exoplatform.services.security.Identity;
 import org.exoplatform.task.domain.Status;
 import org.exoplatform.task.dto.StatusDto;
+import org.exoplatform.task.exception.EntityNotFoundException;
 import org.exoplatform.task.exception.NotAllowedOperationOnEntityException;
 import org.exoplatform.task.service.StatusService;
 
@@ -176,6 +177,9 @@ public class StatusRestServiceTest {
     assertEquals(401, statusRestService.deleteStatus(STATUS_ID).getStatus());
 
     doThrow(new ObjectNotFoundException("missing")).when(statusService).removeStatus(STATUS_ID, identity);
+    assertEquals(404, statusRestService.deleteStatus(STATUS_ID).getStatus());
+
+    doThrow(new EntityNotFoundException(STATUS_ID, Status.class)).when(statusService).removeStatus(STATUS_ID, identity);
     assertEquals(404, statusRestService.deleteStatus(STATUS_ID).getStatus());
   }
 
