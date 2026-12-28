@@ -47,7 +47,7 @@
     <textarea id="<%=valueDomId%>" style="display:none;"><%=settings == null ? "{}" : StringEscapeUtils.escapeHtml4((String) settings)%></textarea>
     <script>
       require(['SHARED/tasksBundle'], function(tasksApp) {
-        tasksApp.init('<%=domId%>', <%=Utils.toScriptString(itemsLimit)%>, JSON.parse(document.getElementById('<%=valueDomId%>').value), <%=Utils.toScriptString(saveSettingsUrl)%>, <%=canEdit%>);
+        tasksApp.init(<%=Utils.toScriptString(domId)%>, <%=Utils.toScriptString(itemsLimit)%>, JSON.parse(document.getElementById(<%=Utils.toScriptString(valueDomId)%>).value), <%=Utils.toScriptString(saveSettingsUrl)%>, <%=canEdit%>);
       });
     </script>
   </div>

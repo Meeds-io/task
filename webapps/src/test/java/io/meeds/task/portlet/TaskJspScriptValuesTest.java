@@ -40,9 +40,6 @@ class TaskJspScriptValuesTest {
   // printed as they are where the page declares them as a boolean or a number
   private static final Set<String> TYPED_VALUES  = Set.of("canEdit");
 
-  // printed as they are: the ids the platform writes
-  private static final Set<String> SERVER_VALUES = Set.of("domId", "valueDomId");
-
   private static final Pattern     SCRIPT        = Pattern.compile("<script[^>]*>(.*?)</script>", Pattern.DOTALL);
 
   // a '>' that closes a JSP expression doesn't close the tag
@@ -65,7 +62,7 @@ class TaskJspScriptValuesTest {
   void everyScriptValueIsEncodedOrTyped(Path jsp) throws IOException {
     String content = read(jsp);
     for (String value : values(content, SCRIPT)) {
-      assertTrue(isTyped(content, value) || SERVER_VALUES.contains(value) || ENCODED_VALUE.matcher(value).matches(),
+      assertTrue(isTyped(content, value) || ENCODED_VALUE.matcher(value).matches(),
                  jsp + " prints a script value that is neither encoded nor typed: " + value);
       // a simple name is the shared class only where the JSP imports it
       assertTrue(!value.startsWith("Utils.") || content.contains("import=\"org.exoplatform.social.webui.Utils\""),
