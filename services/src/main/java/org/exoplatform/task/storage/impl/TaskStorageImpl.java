@@ -385,6 +385,11 @@ public class TaskStorageImpl implements TaskStorage {
     }
 
     @Override
+    public List<Long> findCoworkerTaskIds(String username, boolean openOnly, int limit) {
+      return daoHandler.getTaskHandler().findCoworkerTaskIds(username, openOnly, limit);
+    }
+
+    @Override
     public List<TaskDto> findTasks(TaskSearchFilter filter) {
       if (StringUtils.isNotBlank(filter.getTerm())) {
         if (CollectionUtils.isEmpty(filter.getPermissions())) {
