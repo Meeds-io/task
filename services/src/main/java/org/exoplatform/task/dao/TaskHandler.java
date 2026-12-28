@@ -110,6 +110,16 @@ public interface TaskHandler extends GenericDAO<Task, Long> {
   List<Long> getAllIds(int offset, int limit);
 
   /**
+   * Retrieves the identifiers of the tasks a user is a coworker of.
+   *
+   * @param username the user
+   * @param openOnly true to leave out the completed tasks
+   * @param limit the maximum number of identifiers to retrieve, positive
+   * @return the task identifiers
+   */
+  List<Long> findCoworkerTaskIds(String username, boolean openOnly, int limit);
+
+  /**
    * Find tasks switch last update date computed from Task Logs and Task
    * Comments after applying the {@link TaskQuery} filtering
    * 
