@@ -483,7 +483,7 @@ public class TaskServiceImpl implements TaskService {
             spaceProjectIds = new LinkedList<Long>();
             ProjectService projectService = getProjectService();
             // All the projects: offset and limit page the tasks
-            List<ProjectDto> projects = ProjectUtil.flattenTree(ProjectUtil.getProjectTree(space_group_id, projectService,0,-1), projectService,0,-1);
+            List<ProjectDto> projects = ProjectUtil.getProjectTree(space_group_id, projectService,0,-1);
             for (ProjectDto p : projects) {
                 if (p.canView(currIdentity)) {
                     spaceProjectIds.add(p.getId());
@@ -491,10 +491,11 @@ public class TaskServiceImpl implements TaskService {
             }
         }
         List<Long> allProjectIds = null;
-        if (projectId == 0) {
+        // Within a space, the views keep to its projects: the others are not read
+        if (projectId == 0 && space_group_id == null) {
             allProjectIds = new LinkedList<Long>();
             ProjectService projectService = getProjectService();
-            List<ProjectDto> projects = ProjectUtil.flattenTree(ProjectUtil.getProjectTree(null, projectService,0,-1), projectService,0,-1);
+            List<ProjectDto> projects = ProjectUtil.getProjectTree(null, projectService,0,-1);
             for (ProjectDto p : projects) {
                 if (p.canView(currIdentity)) {
                     allProjectIds.add(p.getId());
@@ -516,6 +517,9 @@ public class TaskServiceImpl implements TaskService {
             taskQuery.setKeyword(query);
             taskQuery.setCompleted(false);
         }
+
+        // The task id keeps one order from one page to the next
+        OrderBy byTask = new OrderBy.DESC("id");
 
         //Get Tasks in good order
         if(projectId == ProjectUtil.INCOMING_PROJECT_ID) {
@@ -600,7 +604,7 @@ public class TaskServiceImpl implements TaskService {
                     taskQuery.setProjectIds(Arrays.asList(projectId));
                 }
             }
-            taskQuery.setOrderBy(Arrays.asList(order));
+            taskQuery.setOrderBy(Arrays.asList(order, byTask));
 
         } else if (labelId != null && labelId >= 0) {
             defOrders =  Arrays.asList(TaskUtil.TITLE, TaskUtil.CREATED_TIME, TaskUtil.DUEDATE, TaskUtil.PRIORITY);
@@ -625,28 +629,27 @@ public class TaskServiceImpl implements TaskService {
                 taskQuery.setIsLabelOf(currIdentity.getUserId());
             }
 
-            if (spaceProjectIds != null) {
-                taskQuery.setProjectIds(spaceProjectIds);
-            }
             restrictToOpenableTasks(taskQuery, currIdentity);
-            taskQuery.setOrderBy(Arrays.asList(order));
+            taskQuery.setOrderBy(Arrays.asList(order, byTask));
         } else if (projectId == ProjectUtil.WATCHED_PROJECT_ID) {
-            if (spaceProjectIds != null) {
-                taskQuery.setProjectIds(spaceProjectIds);
-            }
             restrictToOpenableTasks(taskQuery, currIdentity);
-            // The task id keeps one order from one page to the next
-            OrderBy byTask = new OrderBy.DESC("id");
             taskQuery.setOrderBy(order == null ? Arrays.asList(byTask) : Arrays.asList(order, byTask));
         } else {
             // No view has this number: it lists nothing
             unknownView = true;
         }
 
+        // A negative number is a view across projects: within a space, it keeps to
+        // the space's projects
+        if (spaceProjectIds != null && projectId < 0) {
+            taskQuery.setProjectIds(spaceProjectIds);
+        }
+
 
         List<TaskDto> listTasks = null;
         long tasksSize = 0;
-        if (unknownView || (spaceProjectIds != null  && spaceProjectIds.isEmpty()) || ( projectId == 0 && allProjectIds.isEmpty()) ||
+        if (unknownView || (spaceProjectIds != null  && spaceProjectIds.isEmpty()) || (allProjectIds != null && allProjectIds.isEmpty()) ||
+                (spaceProjectIds != null && projectId > 0 && !spaceProjectIds.contains(projectId)) ||
                 (noLblPermission && labelId != null && labelId > 0) || (noProjPermission &&  projectId > 0)) {
             listTasks = new ArrayList<>();
         } else {
@@ -855,7 +858,7 @@ public class TaskServiceImpl implements TaskService {
     }
 
     /**
-     * Keeps the tasks the user can open. A platform administrator opens every
+     * Keeps the tasks the user can view. A platform administrator views every
      * task, so their query takes no condition.
      *
      * @param taskQuery the query to narrow

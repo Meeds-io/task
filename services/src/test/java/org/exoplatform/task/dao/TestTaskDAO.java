@@ -972,6 +972,42 @@ public class TestTaskDAO extends AbstractTest {
     assertPages(identity(STRANGER, "member:/platform/users"), 0, "/spaces/team", null);
     // the viewer is named on a project of a space they left
     assertPages(viewer(), 0, "/spaces/left", null);
+    // in the space through any membership, with no project of their own
+    assertPages(identity(STRANGER, "*:/spaces/team"), 0, "/spaces/team", null, SPACE_TASKS);
+  }
+
+  @Test
+  public void testFilterKeepsEveryViewToTheSpaceAsked() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+
+    // to do: of the assigned, coworked and mentioning tasks, those of the space
+    assertPages(viewer(), -2, "/spaces/team", null, "Through every right");
+    // an incoming task is in no project, so in no space
+    assertPages(viewer(), -1, "/spaces/team", null);
+    // one project is listed within its space, and within no other
+    long teamProject = scene.get("Through a space").getStatus().getProject().getId();
+    long otherProject = scene.get("As manager by name").getStatus().getProject().getId();
+    assertPages(viewer(), teamProject, "/spaces/team", null, "Through a space");
+    assertPages(viewer(), otherProject, "/spaces/team", null);
+  }
+
+  @Test
+  public void testFilterListsTasksWithNoDueDateTheNewestFirst() throws Exception {
+    Map<String, Task> scene = createFilterScene();
+    addSpaceTasks(scene);
+    Status team = scene.get("Through a space").getStatus();
+    save(scene, sceneTask("Second through a space", team, OTHER, OTHER));
+    Label mine = new Label("mine", VIEWER, team.getProject());
+    labelHandler.create(mine);
+    scene.values().forEach(task -> daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(mine, task)));
+    Identity viewer = viewer();
+
+    // every project, one project, the projects of a space, a label and every label
+    assertNewestFirst(viewer, 0, null, null);
+    assertNewestFirst(viewer, team.getProject().getId(), null, null);
+    assertNewestFirst(viewer, 0, "/spaces/team", null);
+    assertNewestFirst(viewer, -4, null, mine.getId());
+    assertNewestFirst(viewer, -4, null, 0L);
   }
 
   @Test
@@ -1258,48 +1294,71 @@ public class TestTaskDAO extends AbstractTest {
 
   /**
    * Reads a view of the filter page by page, two tasks at a time and by title,
-   * and checks the listed tasks and the size each page gives. The project tree
-   * is read for the user of the current conversation, as in a request.
+   * and checks the listed tasks and the size each page gives
    */
   private void assertPages(Identity identity,
                            long projectId,
                            String spaceGroupId,
                            Long labelId,
                            String... titles) throws Exception {
+    List<String> listed = new ArrayList<>();
+    int offset = 0;
+    do {
+      TasksList page = readView(identity, projectId, spaceGroupId, labelId, TaskUtil.TITLE, offset, 2);
+      assertEquals(titles.length, page.getTasksSize());
+      page.getListTasks().forEach(task -> listed.add(task.getTitle()));
+      offset += 2;
+    } while (offset < titles.length);
+    assertEquals(Arrays.stream(titles).sorted().toList(), listed.stream().sorted().toList());
+  }
+
+  /** Checks that a view lists its tasks, none of which has a due date, the newest first */
+  private void assertNewestFirst(Identity identity, long projectId, String spaceGroupId, Long labelId) throws Exception {
+    List<Long> listed = readView(identity, projectId, spaceGroupId, labelId, null, 0, 100).getListTasks()
+                                                                                         .stream()
+                                                                                         .map(TaskDto::getId)
+                                                                                         .toList();
+    assertTrue(listed.size() > 1);
+    assertEquals(listed.stream().sorted(Comparator.reverseOrder()).toList(), listed);
+  }
+
+  /**
+   * Reads a view of the filter as in a request: the project tree is read for the
+   * user of the current conversation
+   */
+  private TasksList readView(Identity identity,
+                             long projectId,
+                             String spaceGroupId,
+                             Long labelId,
+                             String orderBy,
+                             int offset,
+                             int limit) throws Exception {
     ConversationState previous = ConversationState.getCurrent();
     ConversationState.setCurrent(new ConversationState(identity));
     try {
-      List<String> listed = new ArrayList<>();
-      int offset = 0;
-      do {
-        TasksList page = taskService.filterTasks(null,
-                                                 projectId,
-                                                 null,
-                                                 null,
-                                                 null,
-                                                 null,
-                                                 null,
-                                                 null,
-                                                 projectId == -3 ? List.of(identity.getUserId()) : null,
-                                                 labelId,
-                                                 null,
-                                                 identity,
-                                                 null,
-                                                 spaceGroupId,
-                                                 TimeZone.getDefault(),
-                                                 false,
-                                                 true,
-                                                 false,
-                                                 false,
-                                                 TaskUtil.TITLE,
-                                                 null,
-                                                 offset,
-                                                 2);
-        assertEquals(titles.length, page.getTasksSize());
-        page.getListTasks().forEach(task -> listed.add(task.getTitle()));
-        offset += 2;
-      } while (offset < titles.length);
-      assertEquals(Arrays.stream(titles).sorted().toList(), listed.stream().sorted().toList());
+      return taskService.filterTasks(null,
+                                     projectId,
+                                     null,
+                                     null,
+                                     null,
+                                     null,
+                                     null,
+                                     null,
+                                     projectId == -3 ? List.of(identity.getUserId()) : null,
+                                     labelId,
+                                     null,
+                                     identity,
+                                     null,
+                                     spaceGroupId,
+                                     TimeZone.getDefault(),
+                                     false,
+                                     true,
+                                     false,
+                                     false,
+                                     orderBy,
+                                     null,
+                                     offset,
+                                     limit);
     } finally {
       ConversationState.setCurrent(previous);
     }

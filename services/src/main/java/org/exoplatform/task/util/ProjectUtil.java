@@ -233,24 +233,6 @@ public final class ProjectUtil {
     return new ArrayList<ProjectDto>(projects);
   }
 
-  public static List<ProjectDto> flattenTree(List<ProjectDto> projectTree, org.exoplatform.task.service.ProjectService projectService,int offset, int limit) {
-    if (projectTree == null) {
-      return null;
-    }
-
-    Set<ProjectDto> projects = new HashSet<ProjectDto>();
-    for (ProjectDto p : projectTree) {
-      projects.add(p);
-      List<ProjectDto> tmp = projectService.getSubProjects(p.getId(),offset,limit);
-      List<ProjectDto> children = new LinkedList<ProjectDto>();
-
-      if (children != null && !children.isEmpty()) {
-        projects.addAll(flattenTree(children, projectService,offset,limit));
-      }
-    }
-    return new ArrayList<ProjectDto>(projects);
-  }
-
   //TODO: should move this method to web module
   public static String buildBreadcumbs(Long id, ProjectService projectService, ResourceBundle bundle) {
     ProjectDto project = null;

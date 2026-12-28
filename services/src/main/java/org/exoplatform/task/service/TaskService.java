@@ -171,7 +171,7 @@ public interface TaskService {
 
 
     /**
-     * Lists the uncompleted tasks the user watches and can open, the newest first.
+     * Lists the uncompleted tasks the user watches and can view, the newest first.
      *
      * @param identity the user
      * @param limit the maximum number of tasks, all of them when not above 0
@@ -181,7 +181,7 @@ public interface TaskService {
     List<TaskDto> getWatchedTasks(Identity identity, int limit) throws Exception;
 
     /**
-     * Counts the uncompleted tasks the user watches and can open.
+     * Counts the uncompleted tasks the user watches and can view.
      *
      * @param identity the user
      * @return the number of watched tasks
