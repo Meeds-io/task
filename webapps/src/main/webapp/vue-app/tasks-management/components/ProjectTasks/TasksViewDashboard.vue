@@ -384,8 +384,13 @@ export default {
         this.$root.$emit('gantt-displayed', this.allProjectTasks);
       });
     },
-    getStatusByProject(ProjectId) {
+    getStatusByProject(ProjectId, keepNewColumns) {
       return this.$tasksService.getStatusesByProjectId(ProjectId).then(data => {
+        if (keepNewColumns) {
+          // Put back before the board renders, so that the field of a new column
+          // is never removed with the name being typed in it
+          this.statusList.filter(status => !status.id).forEach(status => data.splice(status.rank, 0, status));
+        }
         this.statusList = data;
       });
     },
@@ -533,12 +538,16 @@ export default {
       this.$refs.deleteConfirmDialog.open();
     },
     deleteConfirm() {
-      return this.$statusService.deleteStatus(this.status.id).then( () => {
+      return this.$statusService.deleteStatus(this.status.id).then(resp => {
+        if (!resp.ok) {
+          throw new Error(`Status not deleted: ${resp.status}`);
+        }
         this.$root.$emit('show-alert',{type: 'success',message: this.$t('alert.success.status.deleted')} );
         this.getStatusByProject(this.project.id);
       }).catch(e => {
         console.error('Error when deleting status', e);
         this.$root.$emit('show-alert',{type: 'error',message: this.$t('alert.error')} );
+        this.getStatusByProject(this.project.id);
       });
     },
     updateStatus(status) {
@@ -551,6 +560,7 @@ export default {
         }).catch(e => {
           console.error('Error when updating status', e);
           this.$root.$emit('show-alert',{type: 'error',message: this.$t('alert.error')} );
+          this.getStatusByProject(this.project.id);
         });
       } else {
         this.getStatusByProject(this.project.id);
@@ -571,6 +581,7 @@ export default {
       }).catch(e => {
         console.error('Error when creating status', e);
         this.$root.$emit('show-alert',{type: 'error',message: this.$t('alert.error')} );
+        this.getStatusByProject(this.project.id, true);
       });
     },
     moveStatus() {
@@ -586,6 +597,7 @@ export default {
       }).catch(e => {
         console.error('Error when moving status', e);
         this.$root.$emit('show-alert',{type: 'error',message: this.$t('alert.error')} );
+        this.getStatusByProject(this.project.id);
       });
     },
     getFilter(tasksFilter, ProjectId) {
