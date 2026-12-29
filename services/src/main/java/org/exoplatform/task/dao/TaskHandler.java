@@ -23,6 +23,7 @@ import org.exoplatform.commons.utils.ListAccess;
 import org.exoplatform.task.domain.Status;
 import org.exoplatform.task.domain.Task;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -127,5 +128,14 @@ public interface TaskHandler extends GenericDAO<Task, Long> {
    * @return {@link List} of corresponding Tasks
    */
   ListAccess<Task> findLastUpdatedTasks(TaskQuery query);
+
+  /**
+   * Reads several tasks at once. It checks no access: give it only the
+   * identifiers of the tasks that a list returns to its user.
+   *
+   * @param taskIds the tasks
+   * @return those that exist, in no particular order
+   */
+  List<Task> findTasksByIds(Collection<Long> taskIds);
 
 }

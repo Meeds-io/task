@@ -62,6 +62,9 @@ public abstract class CommonJPADAO<E, K extends Serializable> extends GenericDAO
    * the {@code ESCAPE} clause too.
    */
   static final char LIKE_ESCAPE = '!';
+
+  /** The largest number of values of one {@code IN} list. */
+  protected static final int IN_BATCH_SIZE = 1000;
   
   public Map<String, Class> clz = new ConcurrentHashMap<String, Class>();
   
@@ -74,6 +77,33 @@ public abstract class CommonJPADAO<E, K extends Serializable> extends GenericDAO
       result.add(cloned);
     }
     return result;
+  }
+
+  /**
+   * Does nothing by default; a DAO overrides it to load what its clones read.
+   *
+   * @param entities the entities of the list, not cloned yet
+   */
+  protected void prefetch(List<E> entities) {
+    // Nothing by default
+  }
+
+  /**
+   * Creates the query that reads one batch of identifiers. {@code jpql} holds
+   * {@code %s} where the identifiers are compared: with {@code = :ids} for one
+   * identifier, whose translation Hibernate keeps for the next calls, with
+   * {@code IN (:ids)} for more, which it translates again at each call.
+   *
+   * @param <T> the type of the rows
+   * @param jpql the query, {@code %s} where the identifiers are compared
+   * @param resultType the class of the rows
+   * @param ids the identifiers of the batch, at least one
+   * @return the query, its identifiers bound
+   */
+  protected <T> TypedQuery<T> createQueryByIds(String jpql, Class<T> resultType, List<Long> ids) {
+    boolean one = ids.size() == 1;
+    return getEntityManager().createQuery(jpql.formatted(one ? "= :ids" : "IN (:ids)"), resultType)
+                             .setParameter("ids", one ? ids.get(0) : ids);
   }
 
   protected <E> E cloneEntity(E e) {
@@ -191,7 +221,7 @@ public abstract class CommonJPADAO<E, K extends Serializable> extends GenericDAO
       
       TypedQuery<Tuple> selectQuery = em.createQuery(q);      
       final TypedQuery<Long> countQuery = buildCountQuery(em, query, clazz);
-      return new JPAQueryListAccess<>(clazz, countQuery, selectQuery);
+      return new JPAQueryListAccess<>(clazz, countQuery, selectQuery, this::prefetch);
     } finally {
       Thread.currentThread().setContextClassLoader(cl);
     }

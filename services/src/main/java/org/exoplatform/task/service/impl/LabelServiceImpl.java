@@ -19,6 +19,7 @@
 package org.exoplatform.task.service.impl;
 
 import java.util.List;
+import java.util.Map;
 
 import javax.inject.Inject;
 
@@ -81,6 +82,11 @@ public class LabelServiceImpl implements LabelService {
     public List<LabelDto> findLabelsByTask(TaskDto task, long projectId, Identity currentUser, int offset, int limit) {
         return labelStorage.findLabelsByTask(task, projectId,currentUser,projectStorage,offset,limit);
     }
+
+  @Override
+  public Map<Long, List<LabelDto>> findLabelsByTasks(List<TaskDto> tasks, Identity currentUser) {
+    return labelStorage.findLabelsByTasks(tasks, currentUser, projectStorage);
+  }
 
     @Override
     public LabelDto getLabel(long labelId) {
