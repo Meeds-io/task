@@ -184,6 +184,10 @@ public class TaskMcpTool implements McpToolPlugin {
 
   private static final String           MSG_TASK_PROJECT_NOT_FOUND      = "Task project with identifier '%s' is not found";
 
+  private static final String           MSG_COLUMNS_NOT_EDITABLE        =
+                                                                 "The columns of the task project with identifier '%s' can't be changed by the user '%s': "
+                                                                     + "the right to edit the project, and its parent project for a sub-project, is needed";
+
   private static final String           MSG_PROJECT_WITHOUT_STATUS      = "Task project with identifier '%s' has no status";
 
   private static final int              ISO_DATE_LENGTH                 = "2026-10-14".length();
@@ -1533,20 +1537,30 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   public ProjectStatus createProjectStatus(Long projectId, String name) throws ObjectNotFoundException, IllegalAccessException {
-    ProjectDto project = getEditableProject(projectId);
-    StatusDto status = statusService.createStatus(project, name);
-    return new ProjectStatus(status.getId(), status.getName(), status.getRank());
+    try {
+      StatusDto status = statusService.createStatus(projectId, name, getCurrentUserAclIdentity());
+      return new ProjectStatus(status.getId(), status.getName(), status.getRank());
+    } catch (ObjectNotFoundException e) {
+      throw new ObjectNotFoundException(MSG_TASK_PROJECT_NOT_FOUND.formatted(projectId));
+    } catch (IllegalAccessException e) {
+      throw new IllegalAccessException(MSG_COLUMNS_NOT_EDITABLE.formatted(projectId, getCurrentUserName()));
+    }
   }
 
   @SneakyThrows
   public ProjectStatus renameProjectStatus(Long statusId, String name) throws ObjectNotFoundException, IllegalAccessException {
-    StatusDto status = statusService.getStatus(statusId);
-    if (status == null) {
+    StatusDto status;
+    try {
+      status = statusService.getStatus(statusId, getCurrentUserAclIdentity());
+    } catch (ObjectNotFoundException e) {
       throw new ObjectNotFoundException(MSG_STATUS_NOT_FOUND.formatted(statusId, "[]"));
     }
-    // ensure the caller can edit the owning project
-    getEditableProject(status.getProject().getId());
-    status = statusService.updateStatus(statusId, name);
+    long projectId = status.getProject().getId();
+    try {
+      status = statusService.updateStatus(statusId, name, getCurrentUserAclIdentity());
+    } catch (IllegalAccessException e) {
+      throw new IllegalAccessException(MSG_COLUMNS_NOT_EDITABLE.formatted(projectId, getCurrentUserName()));
+    }
     return new ProjectStatus(status.getId(), status.getName(), status.getRank());
   }
 
