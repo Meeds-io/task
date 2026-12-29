@@ -58,6 +58,20 @@ public class ProjectDAOImpl extends CommonJPADAO<Project, Long> implements Proje
       "SELECT p.id, m FROM TaskProject p INNER JOIN p.participator m WHERE p.id %s";
 
   /**
+   * A row per manager of each project naming the user as manager.
+   */
+  private static final String MANAGERS_OF_PROJECTS_MANAGED_BY_USER =
+      "SELECT p.id, m FROM TaskProject p LEFT JOIN p.manager m WHERE :userName MEMBER OF p.manager";
+
+  /**
+   * A row per manager of each project naming the user as manager or
+   * participant, and one row with a null manager for such a project without
+   * manager.
+   */
+  private static final String MANAGERS_OF_PROJECTS_NAMING_USER =
+      MANAGERS_OF_PROJECTS_MANAGED_BY_USER + " OR :userName MEMBER OF p.participator";
+
+  /**
    * The projects, named by a membership or selected by identifier, that hold
    * at least one open task.
    */
@@ -203,6 +217,23 @@ public class ProjectDAOImpl extends CommonJPADAO<Project, Long> implements Proje
   @Override
   public ListAccess<Project> findProjects(ProjectQuery query) {
     return findEntities(query, Project.class);
+  }
+
+  @Override
+  public Map<Long, Set<String>> findManagersOfProjectsNamingUser(String userName, boolean managerOnly) {
+    String jpql = managerOnly ? MANAGERS_OF_PROJECTS_MANAGED_BY_USER : MANAGERS_OF_PROJECTS_NAMING_USER;
+    // one name compared by equality, not a list: Hibernate keeps the translation of the query
+    List<Object[]> rows = getEntityManager().createQuery(jpql, Object[].class)
+                                            .setParameter("userName", userName)
+                                            .getResultList();
+    Map<Long, Set<String>> managers = new HashMap<>();
+    for (Object[] row : rows) {
+      Set<String> projectManagers = managers.computeIfAbsent((Long) row[0], id -> new HashSet<>());
+      if (row[1] != null) {
+        projectManagers.add((String) row[1]);
+      }
+    }
+    return managers;
   }
 
   /**

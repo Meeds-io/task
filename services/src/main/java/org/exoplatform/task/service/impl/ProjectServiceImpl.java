@@ -207,6 +207,11 @@ public class ProjectServiceImpl implements ProjectService {
   }
 
   @Override
+  public Map<Long, Set<String>> getManagersOfProjectsNamingUser(String userName, boolean managerOnly) {
+    return projectStorage.getManagersOfProjectsNamingUser(userName, managerOnly);
+  }
+
+  @Override
   public List<ProjectDto> findProjects(List<String> memberships, String keyword, OrderBy order, int offset, int limit) {
     return projectStorage.findProjects(memberships, keyword, order, offset, limit);
   }

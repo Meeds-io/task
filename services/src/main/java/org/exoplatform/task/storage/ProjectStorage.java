@@ -103,6 +103,20 @@ public interface ProjectStorage {
 
     int countProjects(ProjectQuery query);
 
+    /**
+     * Reads, in one statement, the manager entries of every project that names
+     * a user by id as manager or, unless {@code managerOnly}, as participant.
+     * It checks no access.
+     *
+     * @param userName the id of the user
+     * @param managerOnly true to read only the projects naming the user as manager
+     * @return the manager entries of each of these projects, by project id,
+     *         empty for a project without manager
+     * @throws IllegalStateException when the read fails: it is never answered as
+     *           a user no project names
+     */
+    Map<Long, Set<String>> getManagersOfProjectsNamingUser(String userName, boolean managerOnly);
+
     List<ProjectDto> findProjects(List<String> memberships, String keyword, OrderBy order,int offset ,int limit);
 
     List<ProjectDto> findCollaboratedProjects(String userName, String keyword,int offset ,int limit);

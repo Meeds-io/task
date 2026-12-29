@@ -4023,11 +4023,9 @@ public class TaskMcpToolTest {
     when(space.getGroupId()).thenReturn("/spaces/space1");
     when(currentIdentity.getUserId()).thenReturn(USER);
     when(currentIdentity.getMemberships()).thenReturn(Collections.singletonList(new MembershipEntry("/spaces/space1", "member")));
-    ProjectDto namedProject = new ProjectDto();
-    namedProject.setId(PROJECT_ID);
-    namedProject.setManager(new HashSet<>(Arrays.asList("manager:/spaces/space1")));
-    namedProject.setParticipator(new HashSet<>(Arrays.asList(USER)));
-    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenReturn(Arrays.asList(namedProject));
+    // a project of the space naming the user as participant
+    when(projectService.getManagersOfProjectsNamingUser(USER, false)).thenReturn(Map.of(PROJECT_ID,
+                                                                                      Set.of("manager:/spaces/space1")));
     ArgumentCaptor<ProjectQuery> query = ArgumentCaptor.forClass(ProjectQuery.class);
     when(projectService.findProjects(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
@@ -4081,14 +4079,12 @@ public class TaskMcpToolTest {
    */
   @Test
   public void listTasksWithoutProjectQuerySelectsOnlyTheProjectsTheNamedUserKeeps() throws Exception {// NOSONAR
-    ProjectDto spaceProject = new ProjectDto();
-    spaceProject.setId(PROJECT_ID);
-    spaceProject.setManager(new HashSet<>(Arrays.asList(USER, "manager:/spaces/team")));
-    ProjectDto keptProject = new ProjectDto();
-    keptProject.setId(PROJECT_ID + 1);
-    keptProject.setParticipator(new HashSet<>(Arrays.asList(USER)));
     when(currentIdentity.getMemberships()).thenReturn(Arrays.asList(new MembershipEntry("/platform/users", "member")));
-    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenReturn(Arrays.asList(spaceProject, keptProject));
+    // a space project naming the user as manager, and a project naming the user as participant only
+    when(projectService.getManagersOfProjectsNamingUser(USER, false)).thenReturn(Map.of(PROJECT_ID,
+                                                                                      Set.of(USER, "manager:/spaces/team"),
+                                                                                      PROJECT_ID + 1,
+                                                                                      Set.of()));
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
     when(taskService.countTasks(any())).thenReturn(0);
@@ -4146,14 +4142,12 @@ public class TaskMcpToolTest {
    */
   @Test
   public void listProjectsSelectsTheProjectsNamingTheUserOnlyWhileTheyKeepTheRight() throws Exception { // NOSONAR
-    ProjectDto spaceProject = new ProjectDto();
-    spaceProject.setId(PROJECT_ID);
-    spaceProject.setManager(new HashSet<>(Arrays.asList(USER, "manager:/spaces/team")));
-    ProjectDto keptProject = new ProjectDto();
-    keptProject.setId(PROJECT_ID + 1);
-    keptProject.setManager(new HashSet<>(Arrays.asList(USER)));
     when(currentIdentity.getMemberships()).thenReturn(Arrays.asList(new MembershipEntry("/platform/users", "member")));
-    when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(-1))).thenReturn(Arrays.asList(spaceProject, keptProject));
+    // a space project and a project outside any space, both naming the user as manager
+    when(projectService.getManagersOfProjectsNamingUser(USER, false)).thenReturn(Map.of(PROJECT_ID,
+                                                                                      Set.of(USER, "manager:/spaces/team"),
+                                                                                      PROJECT_ID + 1,
+                                                                                      Set.of(USER)));
     ArgumentCaptor<ProjectQuery> query = ArgumentCaptor.forClass(ProjectQuery.class);
     when(projectService.findProjects(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(0);
@@ -4221,7 +4215,7 @@ public class TaskMcpToolTest {
 
     verify(projectService, times(2)).countProjects(any(ProjectQuery.class));
     verify(projectService).findProjects(withWords(AggregateCondition.OR, "%big%", "%board%"), eq(0), eq(10));
-    verify(projectService, times(1)).findProjects(any(ProjectQuery.class), eq(0), eq(-1));
+    verify(projectService, times(1)).getManagersOfProjectsNamingUser(any(), eq(false));
   }
 
   @Test

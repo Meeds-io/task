@@ -19,6 +19,7 @@
 package org.exoplatform.task.service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.exoplatform.task.dao.OrderBy;
@@ -132,6 +133,21 @@ public interface ProjectService {
     List<ProjectDto> findProjects(ProjectQuery query,int offset ,int limit);
 
     int countProjects(ProjectQuery query);
+
+    /**
+     * Reads, in one statement, the manager entries of every project that names
+     * a user by id as manager or, unless {@code managerOnly}, as participant.
+     * It checks no access: see
+     * {@code ProjectUtil#getProjectIdsNamingUser} for the projects that grant
+     * the user a right.
+     *
+     * @param userName the id of the user
+     * @param managerOnly true to read only the projects naming the user as manager
+     * @return the manager entries of each of these projects, by project id,
+     *         empty for a project without manager
+     * @throws IllegalStateException when the read fails
+     */
+    Map<Long, Set<String>> getManagersOfProjectsNamingUser(String userName, boolean managerOnly);
 
     List<ProjectDto> findProjects(List<String> memberships, String keyword, OrderBy order,int offset ,int limit);
 }
