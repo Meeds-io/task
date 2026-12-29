@@ -47,6 +47,21 @@
         <column name="CREATED_TIME_TMP" valueComputed="DATEADD('ms', CREATED_TIME, TIMESTAMP '1970-01-01 00:00:00')"/>
     </update>
   </changeSet>
+  <!-- 2.4. postgresql, which the variants above leave out: skipped when the former column is already gone -->
+  <changeSet id="7.2.0-exo-98231-01" author="task" dbms="postgresql">
+    <preConditions onFail="MARK_RAN">
+      <columnExists tableName="TASK_CHANGE_LOGS" columnName="CREATED_TIME"/>
+      <columnExists tableName="TASK_CHANGE_LOGS" columnName="CREATED_TIME_TMP"/>
+    </preConditions>
+    <update tableName="TASK_CHANGE_LOGS">
+      <column name="CREATED_TIME_TMP" valueComputed="TO_TIMESTAMP(CREATED_TIME / 1000.0)"/>
+    </update>
+    <rollback>
+      <update tableName="TASK_CHANGE_LOGS">
+        <column name="CREATED_TIME_TMP" valueComputed="NULL"/>
+      </update>
+    </rollback>
+  </changeSet>
   <!-- 3. Drop Old Bigint Field -->
   <changeSet id="7.2.0-03" author="task">
     <dropColumn tableName="TASK_CHANGE_LOGS" columnName="CREATED_TIME" />
