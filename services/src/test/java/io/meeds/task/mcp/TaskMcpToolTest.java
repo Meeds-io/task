@@ -32,6 +32,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
@@ -60,6 +62,7 @@ import org.exoplatform.social.core.space.model.Space;
 import org.exoplatform.social.core.space.spi.SpaceService;
 import org.exoplatform.task.domain.Priority;
 import org.exoplatform.task.domain.Task;
+import org.exoplatform.task.dto.ChangeLogEntry;
 import org.exoplatform.task.dto.CommentDto;
 import org.exoplatform.task.dto.LabelDto;
 import org.exoplatform.task.dto.ProjectDto;
@@ -81,9 +84,11 @@ import io.meeds.task.mcp.model.ProjectCollectionModel;
 import io.meeds.task.mcp.model.ProjectLabel;
 import io.meeds.task.mcp.model.ProjectModel;
 import io.meeds.task.mcp.model.ProjectStatus;
+import io.meeds.task.mcp.model.TaskChangeLog;
 import io.meeds.task.mcp.model.TaskCollectionModel;
 import io.meeds.task.mcp.model.TaskCommentCollectionModel;
 import io.meeds.task.mcp.model.TaskModel;
+import io.meeds.task.mcp.model.TaskWithChangeLogModel;
 import io.meeds.task.plugin.TaskAclPlugin;
 
 import lombok.SneakyThrows;
@@ -708,6 +713,67 @@ public class TaskMcpToolTest {
     assertEquals(1, result.getOtherUncompletedTasks().size());
   }
 
+  /**
+   * A task whose history entries have no date, which an upgrade to 7.2 left
+   * so, was last updated when it was created. Mutant: the date of the first
+   * entry taken without a check.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aHistoryWithoutDatesGivesNoUpdateDate() throws Exception { // NOSONAR
+    TaskDto task = mockTask();
+    when(task.getCreatedTime()).thenReturn(Date.from(Instant.parse("2024-03-01T10:00:00Z")));
+    when(taskService.getTaskLogs(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(log(1, "created", "ToDo", "1970-01-01T00:00:00Z")));
+    when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(task));
+
+    try (MockedStatic<McpToolUtils> mocked = mockStatic(McpToolUtils.class)) {
+      mocked.when(McpToolUtils::getUserTimeZone).thenReturn(TimeZone.getTimeZone("UTC"));
+      mocked.when(() -> McpToolUtils.formatDate(any(Date.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0, Date.class).toInstant().toString());
+      TaskWithChangeLogModel model =
+                                   (TaskWithChangeLogModel) tool.listTasks(null, false, true, null, null)
+                                                                .getTasks()
+                                                                .get(0);
+      assertEquals("2024-03-01T10:00:00Z", model.getUpdatedDate());
+    }
+  }
+
+  /**
+   * An entry without a date is listed before the comments and the dated
+   * entries, oldest first. Mutant: the dates compared as they are.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void anEntryWithoutADateIsListedBeforeTheComments() throws Exception { // NOSONAR
+    TaskDto task = mockTask();
+    when(taskService.getTaskLogs(eq(TASK_ID), anyInt(), anyInt())).thenReturn(List.of(log(2, "edit_title", "Title", "2026-10-05T10:00:00Z"),
+                                                                                      log(1, "created", "ToDo", "1970-01-01T00:00:00Z")));
+    CommentDto comment = mock(CommentDto.class);
+    when(comment.getCreatedTime()).thenReturn(Date.from(Instant.parse("2026-10-04T10:00:00Z")));
+    when(commentService.countComments(TASK_ID)).thenReturn(1);
+    when(commentService.getComments(TASK_ID, 0, 1)).thenReturn(List.of(comment));
+    when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(task));
+
+    try (MockedStatic<McpToolUtils> mocked = mockStatic(McpToolUtils.class)) {
+      mocked.when(McpToolUtils::getUserTimeZone).thenReturn(TimeZone.getTimeZone("UTC"));
+      // as the method does: no date for a time that isn't positive
+      mocked.when(() -> McpToolUtils.formatDate(any(Long.class))).thenAnswer(invocation -> {
+        long time = invocation.getArgument(0, Long.class);
+        return time > 0 ? Instant.ofEpochMilli(time).toString() : null;
+      });
+      mocked.when(() -> McpToolUtils.formatDate(any(Date.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0, Date.class).toInstant().toString());
+      TaskWithChangeLogModel model =
+                                   (TaskWithChangeLogModel) tool.listTasks(null, false, true, null, null)
+                                                                .getTasks()
+                                                                .get(0);
+      assertEquals(Arrays.asList(null, "2026-10-04T10:00:00Z", "2026-10-05T10:00:00Z"),
+                   model.getChangeLogs().stream().map(TaskChangeLog::getActionDate).toList());
+    }
+  }
+
   @SneakyThrows
   private TaskDto mockTask() {
     TaskDto task = mock(TaskDto.class);
@@ -753,6 +819,23 @@ public class TaskMcpToolTest {
              .thenReturn(Collections.emptyList());
 
     return task;
+  }
+
+  /**
+   * @param id the entry identifier
+   * @param actionName its action
+   * @param target its target
+   * @param date its ISO 8601 instant
+   * @return a change log entry by the test user
+   */
+  private static ChangeLogEntry log(long id, String actionName, String target, String date) {
+    ChangeLogEntry entry = new ChangeLogEntry();
+    entry.setId(id);
+    entry.setAuthor(USER);
+    entry.setActionName(actionName);
+    entry.setTarget(target);
+    entry.setCreatedTime(Instant.parse(date).toEpochMilli());
+    return entry;
   }
 
   private Date daysAgo(int days) {
