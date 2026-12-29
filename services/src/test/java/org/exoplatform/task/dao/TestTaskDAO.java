@@ -997,15 +997,18 @@ public class TestTaskDAO extends AbstractTest {
     addSpaceTasks(scene);
     Status team = scene.get("Through a space").getStatus();
     save(scene, sceneTask("Second through a space", team, OTHER, OTHER));
+    save(scene, sceneTask("To do", team, VIEWER, OTHER));
+    save(scene, sceneTask("Second to do", team, VIEWER, OTHER));
     Label mine = new Label("mine", VIEWER, team.getProject());
     labelHandler.create(mine);
     scene.values().forEach(task -> daoHandler.getLabelTaskMappingHandler().create(new LabelTaskMapping(mine, task)));
     Identity viewer = viewer();
 
-    // every project, one project, the projects of a space, a label and every label
+    // every project, one project, the projects of a space, the tasks to do in it, a label and every label
     assertNewestFirst(viewer, 0, null, null);
     assertNewestFirst(viewer, team.getProject().getId(), null, null);
     assertNewestFirst(viewer, 0, "/spaces/team", null);
+    assertNewestFirst(viewer, -2, "/spaces/team", null);
     assertNewestFirst(viewer, -4, null, mine.getId());
     assertNewestFirst(viewer, -4, null, 0L);
   }

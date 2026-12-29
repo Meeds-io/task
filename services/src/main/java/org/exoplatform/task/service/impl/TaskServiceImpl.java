@@ -578,7 +578,7 @@ public class TaskServiceImpl implements TaskService {
             Date[] filterDate = TaskUtil.convertDueDate(dueCategory, userTimezone);
             taskQuery.setDueDateFrom(filterDate[0]);
             taskQuery.setDueDateTo(filterDate[1]);
-            taskQuery.setOrderBy(Arrays.asList(order));
+            taskQuery.setOrderBy(Arrays.asList(order, byTask));
 
         } else if (projectId >= 0) {
             if (projectId == 0) {
