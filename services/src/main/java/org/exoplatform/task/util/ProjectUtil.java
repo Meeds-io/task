@@ -66,6 +66,7 @@ public final class ProjectUtil {
   public static final String URL_LABEL_DETAIL = "/label/";
   public static final long INCOMING_PROJECT_ID = -1;
   public static final long TODO_PROJECT_ID = -2;
+  public static final long WATCHED_PROJECT_ID = -3;
   public static final long LABEL_PROJECT_ID = -5;
 
   public static final String NAME = "name";
@@ -229,24 +230,6 @@ public final class ProjectUtil {
         projects.addAll(flattenTree(children, projectService));
       }
     }    
-    return new ArrayList<ProjectDto>(projects);
-  }
-
-  public static List<ProjectDto> flattenTree(List<ProjectDto> projectTree, org.exoplatform.task.service.ProjectService projectService,int offset, int limit) {
-    if (projectTree == null) {
-      return null;
-    }
-
-    Set<ProjectDto> projects = new HashSet<ProjectDto>();
-    for (ProjectDto p : projectTree) {
-      projects.add(p);
-      List<ProjectDto> tmp = projectService.getSubProjects(p.getId(),offset,limit);
-      List<ProjectDto> children = new LinkedList<ProjectDto>();
-
-      if (children != null && !children.isEmpty()) {
-        projects.addAll(flattenTree(children, projectService,offset,limit));
-      }
-    }
     return new ArrayList<ProjectDto>(projects);
   }
 
