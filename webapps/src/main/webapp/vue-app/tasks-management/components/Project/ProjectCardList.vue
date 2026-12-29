@@ -129,6 +129,8 @@ export default {
       startSearchAfterInMilliseconds: 600,
       endTypingKeywordTimeout: 50,
       startTypingKeywordTimeout: 0,
+      typing: false,
+      lastSearch: 0,
     };
   },
   computed: {
@@ -160,13 +162,15 @@ export default {
   watch: {
     keyword() {
       if (!this.keyword) {
+        this.typing = false;
         this.resetSearch();
         this.searchProjects();
         return;
       }
       this.startTypingKeywordTimeout = Date.now();
-      if (!this.loadingProjects) {
-        this.loadingProjects = true;
+      this.loadingProjects = true;
+      if (!this.typing) {
+        this.typing = true;
         this.waitForEndTyping();
       }
     },
@@ -183,22 +187,32 @@ export default {
     this.$root.$on('update-projects-list', () => {
       this.searchProjects();
     });
+    // Tasks changed on a board change its card: the list is read again
+    document.addEventListener('hideProjectTasks', () => this.searchProjects());
   },
   methods: {
     searchProjects() {
       this.loadingProjects = true;
-      return this.$projectService.getProjectsList(this.spaceName,this.keyword,this.projectFilterSelected,this.offset, this.limitToFetch).then(data => {
+      // Only the answer of the latest request is displayed, whatever the order of the answers
+      const search = ++this.lastSearch;
+      return this.$projectService.getProjectsList(this.spaceName,this.keyword,this.projectFilterSelected,this.offset, this.limitToFetch, false, true).then(data => {
+        if (search !== this.lastSearch) {
+          return;
+        }
         //this.projects.push(...data.projects);
         this.projects = data && data.projects || [];
         this.projectSize = data && data.projectNumber || 0;
         return this.$nextTick();
       }).then(() => {
-        if (this.keyword && this.projects.length >= this.limitToFetch) {
+        if (search === this.lastSearch && this.keyword && this.projects.length >= this.limitToFetch) {
           this.limitToFetch += this.pageSize;
         }
       })
         .finally(() => {
-          this.loadingProjects = false;
+          if (search !== this.lastSearch) {
+            return;
+          }
+          this.loadingProjects = this.typing;
           this.$root.$applicationLoaded();
           this.$emit('display-projects-toolbar', this.projects.length > 0 );
         });
@@ -213,7 +227,11 @@ export default {
     },
     waitForEndTyping() {
       window.setTimeout(() => {
+        if (!this.typing) {
+          return;
+        }
         if (Date.now() - this.startTypingKeywordTimeout > this.startSearchAfterInMilliseconds) {
+          this.typing = false;
           this.searchProjects();
         } else {
           this.waitForEndTyping();

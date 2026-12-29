@@ -32,4 +32,11 @@ public interface StatusHandler extends GenericDAO<Status, Long> {
   Status findByName(String name, long projectID);
 
   List<Status> getStatuses(long projectId);
+
+  /**
+   * @param projectIds the projects
+   * @return the statuses of those projects, read in one query, lowest rank
+   *         first, each as {project id, status id, name, rank}
+   */
+  List<Object[]> findStatusesByProjects(List<Long> projectIds);
 }
