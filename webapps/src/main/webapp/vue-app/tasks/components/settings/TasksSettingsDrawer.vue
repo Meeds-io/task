@@ -33,6 +33,7 @@
           </div>
           <v-text-field
             v-model="seeAllUrl"
+            :error-messages="addressErrors"
             type="text"
             class="mb-1 pt-1"
             outlined
@@ -71,6 +72,8 @@
   </exo-drawer>
 </template>
 <script>
+import {isWebAddress} from '../../seeAllAddress.js';
+
 export default {
   data() {
     return {
@@ -86,8 +89,14 @@ export default {
     }
   },
   computed: {
+    isAddressAccepted() {
+      return isWebAddress(this.seeAllUrl);
+    },
+    addressErrors() {
+      return this.isAddressAccepted ? [] : [this.$t('tasks.settings.edit.drawer.seeAllUrl.invalid')];
+    },
     saveEnabled() {
-      return this.settings.sameTab !== this.sameTab || this.settings.seeAllUrl !== this.seeAllUrl;
+      return this.isAddressAccepted && (this.settings.sameTab !== this.sameTab || this.settings.seeAllUrl !== this.seeAllUrl);
     },
     saveSettingsUrl() {
       return this.settings?.saveSettingsUrl;

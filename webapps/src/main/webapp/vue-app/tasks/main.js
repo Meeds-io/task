@@ -15,6 +15,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 import './initComponents.js';
+import {getTasksPageUrl} from './seeAllAddress.js';
 
 // getting language of user
 const lang = window.eXo && eXo?.env?.portal?.language || 'en';
@@ -26,7 +27,7 @@ export function init(appId, itemsLimit, settings, settingsSaveUrl, canEdit) {
   exoi18n.loadLanguageAsync(lang, url)
     .then(i18n => {
       if (!settings.seeAllUrl) {
-        settings.seeAllUrl = `/${eXo.env.portal.containerName}/${eXo.env.portal.metaPortalName}/tasks`;
+        settings.seeAllUrl = getTasksPageUrl();
       }
       // init Vue app when locale ressources are ready
       Vue.createApp({
