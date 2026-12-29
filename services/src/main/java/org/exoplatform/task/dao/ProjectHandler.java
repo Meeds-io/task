@@ -46,6 +46,19 @@ public interface ProjectHandler extends GenericDAO<Project, Long> {
     int countNotEmptyProjects(List<String> memberships, List<Long> projectIds, String keyword);
 
     public <T> List<T> selectProjectField(ProjectQuery query, String fieldName);
+
+  /**
+   * Reads, in one statement, the manager entries of every project that names a
+   * user by id as manager or, unless {@code managerOnly}, as participant. It
+   * checks no access: {@code ProjectDto#isMemberOfProjectSpaces} tells from
+   * these entries which of the projects grant the user a right.
+   *
+   * @param userName the id of the user
+   * @param managerOnly true to read only the projects naming the user as manager
+   * @return the manager entries of each of these projects, by project id, empty
+   *         for a project without manager
+   */
+  Map<Long, Set<String>> findManagersOfProjectsNamingUser(String userName, boolean managerOnly);
   
   /**
    * Updates only the last modified date of the project, without touching any
