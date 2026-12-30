@@ -113,7 +113,11 @@ export default {
           // watch value to reset the editor value if the value has been updated by the component parent
           if (editorData != null && val !== editorData) {
             if (val === '') {
-              this.initCKEditor(instances);
+              // Destroyed while still counted as ready, which empties its text box, then built as the first time
+              CKEDITOR.instances[instances].destroy(true);
+              this.editorReady = false;
+              this.editorPromise = null;
+              this.loadEditor();
             } else {
               CKEDITOR.instances[instances].setData(val);
               CKEDITOR.instances[instances].setData(val);
