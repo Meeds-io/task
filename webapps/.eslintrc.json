@@ -3,7 +3,6 @@
     "eslint-config-meedsio"
   ],
   "globals": {
-    "echarts": true,
     "ExtendedDomPurify": true
   },
   "rules": {
