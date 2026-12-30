@@ -293,9 +293,6 @@
         <as>$</as>
       </depends>
       <depends>
-        <module>eCharts</module>
-      </depends>
-      <depends>
         <module>extensionRegistry</module>
       </depends>
     </module>
