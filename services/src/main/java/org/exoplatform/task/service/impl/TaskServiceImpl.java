@@ -67,6 +67,7 @@ import io.meeds.social.search.model.SearchMatchRequest;
 import io.meeds.social.search.model.SearchMatches;
 import io.meeds.social.search.plugin.SearchMatchPlugin;
 import io.meeds.social.search.service.SearchMatchService;
+import io.meeds.task.plugin.TaskCreatorAccessPlugin;
 import io.meeds.task.search.plugin.TaskSearchMatchPlugin;
 
 import io.meeds.common.ContainerTransactional;
@@ -74,6 +75,7 @@ import io.meeds.common.ContainerTransactional;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
 import static org.exoplatform.task.util.TaskUtil.*;
@@ -107,6 +109,9 @@ public class TaskServiceImpl implements TaskService {
     private ListenerService listenerService;
 
     private ProjectService projectService;
+
+    /** The plugins that keep a creator's access from outside a task's space */
+    private final List<TaskCreatorAccessPlugin> creatorAccessPlugins = new CopyOnWriteArrayList<>();
 
     public TaskServiceImpl(TaskStorage taskStorage, DAOHandler daoHandler, ListenerService listenerService) {
         this.taskStorage = taskStorage;
@@ -204,6 +209,36 @@ public class TaskServiceImpl implements TaskService {
     @Override
     public Set<String> getMentionedUsers(long taskId) {
         return daoHandler.getCommentHandler().findMentionedUsersOfTask(taskId);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void addCreatorAccessPlugin(TaskCreatorAccessPlugin plugin) {
+      if (plugin == null) {
+        throw new IllegalArgumentException("The creator access plugin must not be null");
+      }
+      creatorAccessPlugins.add(plugin);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean isCreatorAccessKept(long taskId) {
+      return !findKeptTaskIds(List.of(taskId)).isEmpty();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<Long> getKeptCreatedTaskIds(Identity user) {
+      if (user == null || creatorAccessPlugins.isEmpty()) {
+        return List.of();
+      }
+      return findKeptTaskIds(taskStorage.findCreatedTaskIdsOutsideSpaces(user, MAX_KEPT_CREATED_TASKS));
     }
 
     @Override
@@ -995,6 +1030,31 @@ public class TaskServiceImpl implements TaskService {
             }
         }
         return changes;
+    }
+
+    /**
+     * Asks the registered plugins which of some tasks keep their creator's
+     * access. A plugin that fails keeps none, so a failure never opens a task.
+     *
+     * @param taskIds the ids of the tasks
+     * @return the ids at least one plugin keeps, in the order given
+     */
+    private List<Long> findKeptTaskIds(List<Long> taskIds) {
+      if (taskIds.isEmpty()) {
+        return List.of();
+      }
+      Set<Long> keptTaskIds = new HashSet<>();
+      for (TaskCreatorAccessPlugin plugin : creatorAccessPlugins) {
+        try {
+          keptTaskIds.addAll(plugin.getKeptTaskIds(taskIds));
+        } catch (RuntimeException e) {
+          LOG.warn("The creator access plugin {} failed on {} task(s), it keeps none of them",
+                   plugin.getClass().getName(),
+                   taskIds.size(),
+                   e);
+        }
+      }
+      return taskIds.stream().filter(keptTaskIds::contains).toList();
     }
 
     /**

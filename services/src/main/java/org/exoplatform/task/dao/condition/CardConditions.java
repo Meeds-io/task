@@ -97,18 +97,58 @@ public final class CardConditions {
       Join<Comment, String> mentioned = comment.join("mentionedUsers");
       mentions.select(comment.get("id"))
               .where(cb.equal(comment.get("task").get("id"), root.get("id")), cb.equal(mentioned, username));
-
-      Path<Object> status = root.get("status");
-      Predicate inSpace = cb.or(cb.isNull(status),
-                                cb.not(cb.or(cb.exists(projectPermissions(cb, query, status, "manager", null)),
-                                             cb.exists(projectPermissions(cb, query, status, "participator", null)))));
-      if (!spaceGroups.isEmpty()) {
-        inSpace = cb.or(inSpace,
-                        cb.exists(projectPermissions(cb, query, status, "manager", spaceGroups)),
-                        cb.exists(projectPermissions(cb, query, status, "participator", spaceGroups)));
-      }
-      return cb.and(cb.exists(mentions), inSpace);
+      return cb.and(cb.exists(mentions), inCardSpace(cb, query, root, spaceGroups));
     });
+  }
+
+  /**
+   * Selects the cards a user created, either those inside the user's spaces or
+   * those outside them. A card with no project, or whose project names no space
+   * group among its managers and participators, is inside. By the rule of
+   * {@code TaskUtil#hasViewPermission}, being the creator is enough to see the
+   * first ones, never the second ones. Like {@link #mentionedReader(Identity)},
+   * the first form is meant to sit under the OR of a reader's accessible cards.
+   *
+   * @param user the creator, with their memberships
+   * @param inSpace true for the cards inside the user's spaces, false for the
+   *          others
+   * @return the condition
+   */
+  public static PredicateCondition<Task> creator(Identity user, boolean inSpace) {
+    if (user == null || user.getUserId() == null) {
+      throw new IllegalArgumentException("A creator criterion needs its user");
+    }
+    String username = user.getUserId();
+    List<String> spaceGroups = UserUtil.getSpaceGroups(user);
+    return new PredicateCondition<>((cb, query, root) -> {
+      Predicate cardSpace = inCardSpace(cb, query, root, spaceGroups);
+      return cb.and(cb.equal(root.get("createdBy"), username), inSpace ? cardSpace : cb.not(cardSpace));
+    });
+  }
+
+  /**
+   * Builds the predicate that a reader belongs to the space of a card: the card
+   * has no project, its project names no space group among its managers and
+   * participators, or it names one of the reader's.
+   *
+   * @param cb the criteria builder
+   * @param query the query the predicate belongs to
+   * @param root the query's card
+   * @param spaceGroups the space groups the reader is a member of, with any
+   *          role, may be empty
+   * @return the predicate
+   */
+  private static Predicate inCardSpace(CriteriaBuilder cb, CriteriaQuery<?> query, Root<Task> root, List<String> spaceGroups) {
+    Path<Object> status = root.get("status");
+    Predicate inSpace = cb.or(cb.isNull(status),
+                              cb.not(cb.or(cb.exists(projectPermissions(cb, query, status, "manager", null)),
+                                           cb.exists(projectPermissions(cb, query, status, "participator", null)))));
+    if (!spaceGroups.isEmpty()) {
+      inSpace = cb.or(inSpace,
+                      cb.exists(projectPermissions(cb, query, status, "manager", spaceGroups)),
+                      cb.exists(projectPermissions(cb, query, status, "participator", spaceGroups)));
+    }
+    return inSpace;
   }
 
   /**

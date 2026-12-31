@@ -20,6 +20,7 @@ package org.exoplatform.task.dao;
 
 import org.exoplatform.commons.api.persistence.GenericDAO;
 import org.exoplatform.commons.utils.ListAccess;
+import org.exoplatform.services.security.Identity;
 import org.exoplatform.task.domain.Status;
 import org.exoplatform.task.domain.Task;
 import org.exoplatform.task.dto.ProjectTaskCountDto;
@@ -154,6 +155,16 @@ public interface TaskHandler extends GenericDAO<Task, Long> {
    * @return the task identifiers
    */
   List<Long> findCoworkerTaskIds(String username, boolean openOnly, int limit);
+
+  /**
+   * Retrieves the identifiers of the tasks a user created in projects of
+   * spaces they are not a member of, the most recent first.
+   *
+   * @param user the user, with their memberships
+   * @param limit the maximum number of identifiers to retrieve, positive
+   * @return the task identifiers
+   */
+  List<Long> findCreatedTaskIdsOutsideSpaces(Identity user, int limit);
 
   /**
    * Find tasks switch last update date computed from Task Logs and Task

@@ -211,23 +211,41 @@ public class TaskQuery extends Query implements Cloneable {
   }
   
   /**
-   * Selects the tasks a user can access: assigned to, coworked, created or
-   * mentioned to the user, or of a project that names a membership the user
-   * holds, or that is one of the given projects. A project that names the
-   * user by id is among the given projects, not matched by the user's id: it
-   * grants the right only while the user is member of its space. A mention
-   * counts only as {@link CardConditions#mentionedReader(Identity)} says.
+   * Selects the tasks a user can access, as
+   * {@link #setAccessible(Identity, List, List)} does, with none of the tasks
+   * the user created outside their spaces.
    *
    * @param user the user, with their memberships
    * @param namedProjectIds the projects naming the user by id that grant the
    *          user a right, may be empty
    */
   public void setAccessible(Identity user, List<Long> namedProjectIds) {
+    setAccessible(user, namedProjectIds, List.of());
+  }
+
+  /**
+   * Selects the tasks a user can access: assigned to, coworked, created or
+   * mentioned to the user, or of a project that names a membership the user
+   * holds, or that is one of the given projects. A project that names the
+   * user by id is among the given projects, not matched by the user's id: it
+   * grants the right only while the user is member of its space. A mention
+   * counts only as {@link CardConditions#mentionedReader(Identity)} says, and
+   * a task the user created only inside their spaces, as
+   * {@link CardConditions#creator(Identity, boolean)} says, or when it is one
+   * of the given tasks.
+   *
+   * @param user the user, with their memberships
+   * @param namedProjectIds the projects naming the user by id that grant the
+   *          user a right, may be empty
+   * @param keptCreatedTaskIds the tasks the user created outside their spaces
+   *          and still accesses, may be empty
+   */
+  public void setAccessible(Identity user, List<Long> namedProjectIds, List<Long> keptCreatedTaskIds) {
     this.assignee = Arrays.asList(user.getUserId());
     List<String> memberships = UserUtil.getMembershipsWithoutUserId(user);
     List<Condition> conditions = new LinkedList<>(Arrays.<Condition>asList(eq(TASK_ASSIGNEE, user.getUserId()),
                                                                 in(TASK_COWORKER, assignee),
-                                                                eq(TASK_CREATOR, user.getUserId()),
+                                                                CardConditions.creator(user, true),
                                                                 CardConditions.mentionedReader(user)));
     if (!memberships.isEmpty()) {
       conditions.add(in(TASK_MANAGER, memberships));
@@ -235,6 +253,9 @@ public class TaskQuery extends Query implements Cloneable {
     }
     if (namedProjectIds != null && !namedProjectIds.isEmpty()) {
       conditions.add(in(TASK_PROJECT, namedProjectIds));
+    }
+    if (keptCreatedTaskIds != null && !keptCreatedTaskIds.isEmpty()) {
+      conditions.add(and(eq(TASK_CREATOR, user.getUserId()), in(ID, keptCreatedTaskIds)));
     }
     this.add(Conditions.or(conditions.toArray(new Condition[conditions.size()])));
   }

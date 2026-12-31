@@ -41,6 +41,8 @@ import org.exoplatform.task.model.TaskSearchFilter;
 import org.exoplatform.task.model.TaskTextSearchResult;
 import org.exoplatform.task.util.TaskUtil;
 
+import io.meeds.task.plugin.TaskCreatorAccessPlugin;
+
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -56,6 +58,12 @@ public interface TaskService {
 
     /** The most hits a text search reads, the most relevant first. */
     int    TEXT_SEARCH_WINDOW  = 100;
+
+    /**
+     * The most tasks a user created outside their spaces that
+     * {@link #getKeptCreatedTaskIds(Identity)} looks at, the most recent first.
+     */
+    int    MAX_KEPT_CREATED_TASKS = 1000;
 
     /** The code of the refusal of a text search holding no word with letters. */
     String TEXT_SEARCH_NO_WORD = "task.search.noWord";
@@ -349,6 +357,38 @@ public interface TaskService {
 
 
     Set<String> getMentionedUsers(long taskId);
+
+    /**
+     * Registers a plugin that keeps, for some tasks, the access of a creator
+     * who is not a member of the space of the task's project.
+     *
+     * @param plugin the plugin to register
+     */
+    void addCreatorAccessPlugin(TaskCreatorAccessPlugin plugin);
+
+    /**
+     * Tells whether the creator of a task keeps seeing it and commenting on it
+     * from outside the space of its project, as a
+     * {@link TaskCreatorAccessPlugin} says. It does not check who the creator
+     * is: {@link TaskUtil#hasViewPermission(TaskService, TaskDto, Identity)} is
+     * the rule to ask for a person.
+     *
+     * @param taskId the id of the task
+     * @return true when a plugin keeps the creator's access; false when none
+     *         does, or when the plugin asked fails
+     */
+    boolean isCreatorAccessKept(long taskId);
+
+    /**
+     * Lists the tasks a user created in projects of spaces they are not a
+     * member of, and still sees because a {@link TaskCreatorAccessPlugin} keeps
+     * their access. Only the {@value #MAX_KEPT_CREATED_TASKS} most recent tasks
+     * the user created outside their spaces are looked at.
+     *
+     * @param user the user, with their memberships
+     * @return the ids of the tasks, empty when there is none
+     */
+    List<Long> getKeptCreatedTaskIds(Identity user);
 
     List<TaskDto> getUncompletedTasks(String user, int limit);
 

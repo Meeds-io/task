@@ -18,6 +18,7 @@
  */
 package org.exoplatform.task.storage;
 
+import org.exoplatform.services.security.Identity;
 import org.exoplatform.task.dao.OrderBy;
 import org.exoplatform.task.dao.TaskGrouping;
 import org.exoplatform.task.dao.TaskQuery;
@@ -238,6 +239,16 @@ public interface TaskStorage {
      * @return the task identifiers
      */
     List<Long> findCoworkerTaskIds(String username, boolean openOnly, int limit);
+
+    /**
+     * Retrieves the identifiers of the tasks a user created in projects of
+     * spaces they are not a member of, the most recent first.
+     *
+     * @param user the user, with their memberships
+     * @param limit the maximum number of identifiers to retrieve, positive
+     * @return the task identifiers
+     */
+    List<Long> findCreatedTaskIdsOutsideSpaces(Identity user, int limit);
 
     /**
      * Find tasks assigned to a user using a term to find in title or description of

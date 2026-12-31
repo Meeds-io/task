@@ -734,11 +734,9 @@ public final class TaskUtil {
   /**
    * Tells whether a given person may edit a task: its assignee, a coworker, a
    * person who may see its project, a platform administrator, or its creator
-   * while a member of the space of its project. A creator outside that space,
-   * such as the requester of a process request, keeps seeing the task and
-   * commenting on it ({@link #hasViewPermission(TaskService, TaskDto, Identity)},
-   * {@link #hasCommentPermission(TaskService, TaskDto, Identity)}) but no
-   * longer edits it. On a task with no project, or whose project names no
+   * while a member of the space of its project. A creator outside that space
+   * does not edit it, even one who keeps seeing it, such as the requester of a
+   * process request ({@link TaskService#isCreatorAccessKept(long)}). On a task with no project, or whose project names no
    * space, the creator edits it.
    *
    * @param taskService the service the task's coworkers are read from
@@ -813,9 +811,11 @@ public final class TaskUtil {
   }
 
   /**
-   * Tells whether a given person may see a task: allowed to edit it, its
-   * creator, or mentioned in it while a member of its project's space. A
-   * mention in a task with no project, or whose project belongs to no space,
+   * Tells whether a given person may see a task: allowed to edit it, as its
+   * creator inside its project's space is, its creator outside that space when
+   * the task keeps its creator's access
+   * ({@link TaskService#isCreatorAccessKept(long)}), or mentioned in it while a
+   * member of its project's space. A mention in a task with no project, or whose project belongs to no space,
    * is enough on its own. Only that person is judged, whoever is signed in,
    * and the answer does not need anyone to be signed in.
    *
@@ -829,14 +829,15 @@ public final class TaskUtil {
       return false;
     }
     return hasEditPermission(taskService, task, identity)
-        || isCreator(task, identity.getUserId())
+        || isCreatorWithKeptAccess(taskService, task, identity)
         || hasMentionedUser(taskService, task, identity.getUserId()) && isInTaskSpace(task, identity);
   }
 
   /**
    * Tells whether a given person may comment on a task: allowed to edit it,
-   * or its creator, inside or outside the space of its project, so that the
-   * requester of a process request answers on it.
+   * or its creator outside the space of its project when the task keeps its
+   * creator's access ({@link TaskService#isCreatorAccessKept(long)}), so that
+   * the requester of a process request answers on it.
    *
    * @param taskService the service the task's coworkers are read from
    * @param task the task
@@ -844,7 +845,7 @@ public final class TaskUtil {
    * @return true when that person may comment on the task; false for a null identity
    */
   public static boolean hasCommentPermission(TaskService taskService, TaskDto task, Identity identity) {
-    return hasCommentPermission(task, identity, false) || hasEditPermission(taskService, task, identity);
+    return hasCommentPermission(taskService, task, identity, hasEditPermission(taskService, task, identity));
   }
 
   /**
@@ -852,7 +853,8 @@ public final class TaskUtil {
    * rules of {@link #hasEditPermission(TaskService, TaskDto, Identity)} and
    * {@link #hasCommentPermission(TaskService, TaskDto, Identity)}. The comment
    * right is told from the edit one, so that a row of a list costs at most one
-   * read of its coworkers.
+   * read of its coworkers, and one check of the creator's kept access when the
+   * reader is a creator who may not edit the task.
    *
    * @param taskService the service the task's coworkers are read from
    * @param task the task read
@@ -861,20 +863,35 @@ public final class TaskUtil {
   public static void setReaderRights(TaskService taskService, TaskDto task, Identity reader) {
     boolean editable = hasEditPermission(taskService, task, reader);
     task.setEditable(editable);
-    task.setCommentable(hasCommentPermission(task, reader, editable));
+    task.setCommentable(hasCommentPermission(taskService, task, reader, editable));
   }
 
   /**
    * Tells whether a given person may comment on a task, once whether they may
    * edit it is known.
    *
+   * @param taskService the service the creator's kept access is read from
    * @param task the task
    * @param identity the person the check is made for, possibly null
    * @param editable whether that person may edit the task
    * @return true when that person may comment on the task; false for a null identity
    */
-  private static boolean hasCommentPermission(TaskDto task, Identity identity, boolean editable) {
-    return identity != null && (editable || isCreator(task, identity.getUserId()));
+  private static boolean hasCommentPermission(TaskService taskService, TaskDto task, Identity identity, boolean editable) {
+    return identity != null && (editable || isCreatorWithKeptAccess(taskService, task, identity));
+  }
+
+  /**
+   * Tells whether a person created a task that keeps its creator's access
+   * from outside the space of its project. The task is looked up only for its
+   * creator.
+   *
+   * @param taskService the service the kept access is read from
+   * @param task the task
+   * @param identity the person, never null
+   * @return true when the person is the creator and keeps access to the task
+   */
+  private static boolean isCreatorWithKeptAccess(TaskService taskService, TaskDto task, Identity identity) {
+    return isCreator(task, identity.getUserId()) && taskService.isCreatorAccessKept(task.getId());
   }
 
   /**
@@ -887,12 +904,13 @@ public final class TaskUtil {
   private static boolean isCreator(TaskDto task, String userId) {
     return task.getCreatedBy() != null && task.getCreatedBy().equals(userId);
   }
+
   /**
    * Tells whether a person known to be mentioned in a comment of a task may
    * see it: the rule of {@link #hasViewPermission(TaskService, TaskDto, Identity)}
    * once the mention is given, so for a member of the task's space, or anyone
    * on a task with no space, it reads nothing; only someone outside the space
-   * is judged on the edit rule. It serves a caller that has just read the
+   * is judged on the creator's kept access and on the edit rule. It serves a caller that has just read the
    * mention itself, such as the notification of the comment that makes it.
    *
    * @param taskService the service the task's coworkers are read from
@@ -901,7 +919,7 @@ public final class TaskUtil {
    * @return true when that person may see the task; false for a null identity
    */
   public static boolean hasViewPermissionAsMentioned(TaskService taskService, TaskDto task, Identity identity) {
-    return identity != null && (isInTaskSpace(task, identity) || isCreator(task, identity.getUserId())
+    return identity != null && (isInTaskSpace(task, identity) || isCreatorWithKeptAccess(taskService, task, identity)
         || hasEditPermission(taskService, task, identity));
   }
 

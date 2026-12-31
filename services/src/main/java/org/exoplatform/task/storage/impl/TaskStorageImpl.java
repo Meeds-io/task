@@ -28,6 +28,7 @@ import org.exoplatform.commons.utils.ListAccess;
 import org.exoplatform.container.component.RequestLifeCycle;
 import org.exoplatform.services.log.ExoLogger;
 import org.exoplatform.services.log.Log;
+import org.exoplatform.services.security.Identity;
 import org.exoplatform.task.dao.DAOHandler;
 import org.exoplatform.task.dao.OrderBy;
 import org.exoplatform.task.dao.TaskGrouping;
@@ -421,6 +422,14 @@ public class TaskStorageImpl implements TaskStorage {
     @Override
     public List<Long> findCoworkerTaskIds(String username, boolean openOnly, int limit) {
       return daoHandler.getTaskHandler().findCoworkerTaskIds(username, openOnly, limit);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<Long> findCreatedTaskIdsOutsideSpaces(Identity user, int limit) {
+      return daoHandler.getTaskHandler().findCreatedTaskIdsOutsideSpaces(user, limit);
     }
 
     @Override

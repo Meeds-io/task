@@ -2517,6 +2517,26 @@ public class TaskMcpToolTest {
     assertFalse(result.isHasMore());
   }
 
+  /**
+   * The listing of every accessible task selects, with the current user's
+   * rights, the tasks they created outside their spaces and keep, as the
+   * service gives them (EXO-97360). Mutant: the kept tasks not handed to the
+   * query.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listTasksSelectsTheKeptTasksOfTheirCreator() throws Exception {// NOSONAR
+    when(taskService.getKeptCreatedTaskIds(currentIdentity)).thenReturn(List.of(41L, 42L));
+    ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
+
+    tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+    String condition = describe(query.getValue().getCondition());
+    assertTrue(condition, condition.contains("[41, 42]"));
+  }
+
   @Test
   public void listTasksShouldReturnEmptyCollectionWhenNoTasks() throws Exception {// NOSONAR
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(Collections.emptyList());
@@ -2861,8 +2881,9 @@ public class TaskMcpToolTest {
    * space project whose managers are the space's and whose only participator
    * is another user, a plain member of the space may see the task and may not
    * edit it: the comment is refused, saying the task is not editable for that
-   * user. The task's creator, outside the space, may comment though they may
-   * not edit it, so may a manager of the project and a coworker. The tool's
+   * user. The task's creator, outside the space, does not see the task, and
+   * may comment though they may not edit it once the task keeps its creator's
+   * access, so may a manager of the project and a coworker. The tool's
    * ACL answers the right to see the task, and its identity the rule of the
    * comment, by the real {@link TaskAclPlugin} and the real task and project
    * rules, so the test holds the rule and not the call. Mutants: the view
@@ -2904,6 +2925,9 @@ public class TaskMcpToolTest {
 
     task.setCreatedBy(USER);
     viewer[0] = new Identity(USER);
+    assertThrows(ObjectNotFoundException.class, () -> tool.addTaskComment(TASK_ID, COMMENT));
+    verify(commentService, never()).addComment(any(), any(), any());
+    when(taskService.isCreatorAccessKept(TASK_ID)).thenReturn(true);
     runWithDateFormatMockResult(() -> tool.addTaskComment(TASK_ID, COMMENT));
     verify(commentService, times(1)).addComment(task, USER, COMMENT);
 

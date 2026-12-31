@@ -2391,7 +2391,9 @@ public class TaskMcpTool implements McpToolPlugin {
       }
       taskQuery.setProjectIds(Collections.singletonList(projectId));
     } else {
-      taskQuery.setAccessible(aclIdentity, ProjectUtil.getProjectIdsNamingUser(projectService, aclIdentity));
+      taskQuery.setAccessible(aclIdentity,
+                              ProjectUtil.getProjectIdsNamingUser(projectService, aclIdentity),
+                              taskService.getKeptCreatedTaskIds(aclIdentity));
     }
     if (overdueOnly) {
       setOverdueOnly(taskQuery, zone);
