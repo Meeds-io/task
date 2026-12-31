@@ -736,8 +736,8 @@ public final class TaskUtil {
    * person who may see its project, a platform administrator, or its creator
    * while a member of the space of its project. A creator outside that space
    * does not edit it, even one who keeps seeing it, such as the requester of a
-   * process request ({@link TaskService#isCreatorAccessKept(long)}). On a task with no project, or whose project names no
-   * space, the creator edits it.
+   * process request ({@link TaskService#isCreatorAccessKept(long)}). On a task
+   * with no project, or whose project names no space, the creator edits it.
    *
    * @param taskService the service the task's coworkers are read from
    * @param task the task
@@ -815,8 +815,8 @@ public final class TaskUtil {
    * creator inside its project's space is, its creator outside that space when
    * the task keeps its creator's access
    * ({@link TaskService#isCreatorAccessKept(long)}), or mentioned in it while a
-   * member of its project's space. A mention in a task with no project, or whose project belongs to no space,
-   * is enough on its own. Only that person is judged, whoever is signed in,
+   * member of its project's space. A mention in a task with no project, or whose
+   * project belongs to no space, is enough on its own. Only that person is judged, whoever is signed in,
    * and the answer does not need anyone to be signed in.
    *
    * @param taskService the service the task's mentions and coworkers are read from
