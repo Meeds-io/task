@@ -250,7 +250,6 @@ public class TaskRestService implements ResourceContainer {
   @ApiResponses(value = {
           @ApiResponse(responseCode = "200", description = "Request fulfilled"),
           @ApiResponse(responseCode = "400", description = "Invalid query input"),
-          @ApiResponse(responseCode = "403", description = "Unauthorized operation"),
           @ApiResponse(responseCode = "404", description = "Resource not found") })
   public Response getTaskById(@Parameter(description = "Task id", required = true) @PathParam("id") long id) {
     try {
@@ -259,9 +258,6 @@ public class TaskRestService implements ResourceContainer {
       return Response.status(Response.Status.NOT_FOUND).build();
     }
     Identity currentIdentity = ConversationState.getCurrent().getIdentity();
-    if (!TaskUtil.hasViewPermission(taskService, task, currentIdentity)) {
-      return Response.status(Response.Status.FORBIDDEN).build();
-    }
     TaskUtil.setReaderRights(taskService, task, currentIdentity);
     transformHtml(task, currentIdentity);
     task.setFavorite(FavoriteUtil.isFavorite(favoriteService, identityManager, TaskPermanentLinkPlugin.OBJECT_TYPE, task.getId()));
@@ -1164,7 +1160,7 @@ public class TaskRestService implements ResourceContainer {
     try {
     Identity currentUserIdentity = ConversationState.getCurrent().getIdentity();
     String currentUser = currentUserIdentity.getUserId();
-    TaskDto task = getViewableTask(id); // Includes the task creator, who can get comments
+    TaskDto task = getViewableTask(id);
     if (task == null) {
       return Response.status(Response.Status.NOT_FOUND).build();
     }

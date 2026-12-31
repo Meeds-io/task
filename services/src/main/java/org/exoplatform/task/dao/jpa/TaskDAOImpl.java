@@ -43,10 +43,12 @@ import org.exoplatform.commons.api.persistence.ExoTransactional;
 import org.exoplatform.commons.utils.ListAccess;
 import org.exoplatform.services.log.ExoLogger;
 import org.exoplatform.services.log.Log;
+import org.exoplatform.services.security.Identity;
 import org.exoplatform.task.dao.OrderBy;
 import org.exoplatform.task.dao.TaskGrouping;
 import org.exoplatform.task.dao.TaskHandler;
 import org.exoplatform.task.dao.TaskQuery;
+import org.exoplatform.task.dao.condition.CardConditions;
 import org.exoplatform.task.dao.condition.LoggedSince;
 import org.exoplatform.task.dao.condition.SingleCondition;
 import org.exoplatform.task.domain.ChangeLog;
@@ -490,6 +492,20 @@ public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler
     query.setParameter("userName", username);
     query.setMaxResults(limit);
     return query.getResultList();
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public List<Long> findCreatedTaskIdsOutsideSpaces(Identity user, int limit) {
+    CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
+    CriteriaQuery<Long> query = cb.createQuery(Long.class);
+    Root<Task> task = query.from(Task.class);
+    query.select(task.get("id"))
+         .where(buildQuery(CardConditions.creator(user, false), task, cb, query))
+         .orderBy(cb.desc(task.get("id")));
+    return getEntityManager().createQuery(query).setMaxResults(limit).getResultList();
   }
 
   @Override

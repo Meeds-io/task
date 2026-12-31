@@ -1497,11 +1497,11 @@ public class TaskMcpTool implements McpToolPlugin {
    * ({@link TaskUtil#hasCommentPermission(TaskService, TaskDto, Identity)}):
    * the right to edit the task (its assignee and coworkers, the members of
    * its project, the platform administrators, and its creator while a member
-   * of its project's space) or having created it, from outside that space
-   * too, such as the requester of a process request. That is narrower than
-   * the right to see the task. Every user the text mentions is notified, so
-   * in a call limited to a space each one must be a member or a super manager
-   * of that space.
+   * of its project's space) or having created it, from outside that space,
+   * when the task keeps its creator's access, as a process request does for
+   * its requester. That is narrower than the right to see the task. Every user
+   * the text mentions is notified, so in a call limited to a space each one
+   * must be a member or a super manager of that space.
    *
    * @param taskId the task
    * @param text the comment, which may mention users
@@ -1937,8 +1937,9 @@ public class TaskMcpTool implements McpToolPlugin {
 
   /**
    * Gets a task the current user can comment on, by the rule of the task's
-   * comment endpoints, which is wider than the edit right: its creator
-   * comments from outside the space of its project, where they no longer edit.
+   * comment endpoints, which is wider than the edit right: when the task keeps
+   * its creator's access, its creator comments from outside the space of its
+   * project, where they do not edit.
    * A task that does not exist and a task the user can't even access are
    * refused alike, as not found: only a user who can see the task learns that
    * they may not comment on it.
@@ -2391,7 +2392,9 @@ public class TaskMcpTool implements McpToolPlugin {
       }
       taskQuery.setProjectIds(Collections.singletonList(projectId));
     } else {
-      taskQuery.setAccessible(aclIdentity, ProjectUtil.getProjectIdsNamingUser(projectService, aclIdentity));
+      taskQuery.setAccessible(aclIdentity,
+                              ProjectUtil.getProjectIdsNamingUser(projectService, aclIdentity),
+                              taskService.getKeptCreatedTaskIds(aclIdentity));
     }
     if (overdueOnly) {
       setOverdueOnly(taskQuery, zone);

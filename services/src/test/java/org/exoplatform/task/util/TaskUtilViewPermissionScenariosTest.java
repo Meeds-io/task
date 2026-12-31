@@ -24,6 +24,9 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.Collections;
 import java.util.Set;
@@ -135,12 +138,13 @@ public class TaskUtilViewPermissionScenariosTest {
    */
   @Test
   public void allowsEachViewerWhileAnOutsiderIsSignedIn() {
+    when(taskService.isCreatorAccessKept(TASK_ID)).thenReturn(true);
     signIn(new Identity("outsider"));
     assertTrue("assignee", TaskUtil.hasViewPermission(taskService, task, new Identity("assignee")));
     assertTrue("coworker", TaskUtil.hasViewPermission(taskService, task, new Identity("coworker")));
     assertTrue("mentioned space member",
                TaskUtil.hasViewPermission(taskService, task, new Identity("mentioned", Set.of(new MembershipEntry(PROJECT_GROUP, "member")))));
-    assertTrue("creator", TaskUtil.hasViewPermission(taskService, task, new Identity("creator")));
+    assertTrue("creator with kept access", TaskUtil.hasViewPermission(taskService, task, new Identity("creator")));
     assertTrue("project member", TaskUtil.hasViewPermission(taskService, task, projectMember()));
   }
 
@@ -230,8 +234,9 @@ public class TaskUtilViewPermissionScenariosTest {
   /**
    * The checks made for the signed-in user answer exactly as the checks made
    * for a given person, for each kind of person: in particular a person who
-   * is only the task's creator, outside the space of its project, may see it
-   * and not edit it either way.
+   * is only the task's creator, outside the space of its project, neither sees
+   * nor edits it either way, and sees it either way once the task keeps its
+   * creator's access.
    */
   @Test
   public void signedInChecksAgreeWithTheChecksForAGivenPerson() {
@@ -244,22 +249,76 @@ public class TaskUtilViewPermissionScenariosTest {
     }
     signIn(new Identity("creator"));
     assertFalse(TaskUtil.hasEditPermission(taskService, task));
+    assertFalse(TaskUtil.hasViewPermission(taskService, task));
+    when(taskService.isCreatorAccessKept(TASK_ID)).thenReturn(true);
+    assertFalse(TaskUtil.hasEditPermission(taskService, task));
     assertTrue(TaskUtil.hasViewPermission(taskService, task));
   }
 
   /**
-   * The creator of a task, outside the space of its project, as the requester
-   * of a process request is: sees it and comments on it, but neither edits
-   * nor deletes it (EXO-94925).
+   * The creator of a task who is not a member of the space of its project, and
+   * is neither its assignee, a coworker nor a participant of the project,
+   * neither sees it, comments on it, edits it nor deletes it (EXO-97360).
    */
   @Test
-  public void letsACreatorOutsideTheSpaceSeeAndCommentButNotEditNorDelete() {
+  public void refusesACreatorOutsideTheSpace() {
+    Identity creator = new Identity("creator", Set.of(new MembershipEntry("/spaces/other", "member")));
+    signIn(new Identity("assignee"));
+    assertFalse("view", TaskUtil.hasViewPermission(taskService, task, creator));
+    assertFalse("comment", TaskUtil.hasCommentPermission(taskService, task, creator));
+    assertFalse("edit", TaskUtil.hasEditPermission(taskService, task, creator));
+    assertFalse("delete", TaskUtil.hasDeletePermission(task, creator));
+    TaskUtil.setReaderRights(taskService, task, creator);
+    assertEquals("editable", Boolean.FALSE, task.getEditable());
+    assertEquals("commentable", Boolean.FALSE, task.getCommentable());
+  }
+
+  /**
+   * A creator outside the space keeps the task through any other right on it:
+   * as its assignee, as a coworker, or as a participant of its project
+   * (EXO-97360).
+   */
+  @Test
+  public void letsACreatorOutsideTheSpaceSeeTheTaskByAnotherRight() {
+    task.setCreatedBy("assignee");
+    assertTrue("assignee", TaskUtil.hasViewPermission(taskService, task, new Identity("assignee")));
+    task.setCreatedBy("coworker");
+    assertTrue("coworker", TaskUtil.hasCommentPermission(taskService, task, new Identity("coworker")));
+    task.setCreatedBy("member");
+    assertTrue("participant", TaskUtil.hasViewPermission(taskService, task, projectMember()));
+  }
+
+  /**
+   * A task that keeps its creator's access opens to its creator only: the
+   * kept access is not even looked up for anyone else (EXO-97360).
+   */
+  @Test
+  public void keepsTheAccessOfTheCreatorOnly() {
+    lenient().when(taskService.isCreatorAccessKept(TASK_ID)).thenReturn(true);
+    Identity outsider = new Identity("outsider");
+    assertFalse(TaskUtil.hasViewPermission(taskService, task, outsider));
+    assertFalse(TaskUtil.hasCommentPermission(taskService, task, outsider));
+    assertFalse(TaskUtil.hasViewPermissionAsMentioned(taskService, task, outsider));
+    verify(taskService, never()).isCreatorAccessKept(anyLong());
+  }
+
+  /**
+   * The creator of a task that keeps its creator's access, outside the space of
+   * its project, as the requester of a process request is: sees it and comments
+   * on it, but neither edits nor deletes it (EXO-94925).
+   */
+  @Test
+  public void letsACreatorWithKeptAccessSeeAndCommentButNotEditNorDelete() {
+    when(taskService.isCreatorAccessKept(TASK_ID)).thenReturn(true);
     Identity creator = new Identity("creator", Set.of(new MembershipEntry("/spaces/other", "member")));
     signIn(new Identity("assignee"));
     assertTrue("view", TaskUtil.hasViewPermission(taskService, task, creator));
     assertTrue("comment", TaskUtil.hasCommentPermission(taskService, task, creator));
     assertFalse("edit", TaskUtil.hasEditPermission(taskService, task, creator));
     assertFalse("delete", TaskUtil.hasDeletePermission(task, creator));
+    TaskUtil.setReaderRights(taskService, task, creator);
+    assertEquals("editable", Boolean.FALSE, task.getEditable());
+    assertEquals("commentable", Boolean.TRUE, task.getCommentable());
   }
 
   /**
@@ -309,11 +368,14 @@ public class TaskUtilViewPermissionScenariosTest {
   }
 
   /**
-   * A creator outside the space who is mentioned in a comment is told of it,
-   * as the creator may see the task.
+   * A creator outside the space who is mentioned in a comment is told of it
+   * only when the task keeps its creator's access, as the creator sees the task
+   * only then.
    */
   @Test
-  public void letsAMentionedCreatorOutsideTheSpaceSeeTheTask() {
+  public void letsAMentionedCreatorOutsideTheSpaceSeeTheTaskOnlyWithKeptAccess() {
+    assertFalse(TaskUtil.hasViewPermissionAsMentioned(taskService, task, new Identity("creator")));
+    when(taskService.isCreatorAccessKept(TASK_ID)).thenReturn(true);
     assertTrue(TaskUtil.hasViewPermissionAsMentioned(taskService, task, new Identity("creator")));
     assertFalse(TaskUtil.hasViewPermissionAsMentioned(taskService, task, new Identity("outsider")));
   }

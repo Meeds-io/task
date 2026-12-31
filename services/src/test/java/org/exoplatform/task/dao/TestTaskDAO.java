@@ -1772,6 +1772,70 @@ public class TestTaskDAO extends AbstractTest {
   }
 
   /**
+   * The accessible tasks apply the view rule to the ones the reader created
+   * (EXO-97360): a card of a space project is listed to its creator only while
+   * they are a member of that space, or when it is one of the kept cards, and
+   * a kept card is listed to its creator only; a card of a project with no
+   * space and a personal card are always listed to their creator. The cards
+   * created outside the reader's spaces are read by the opposite condition, the
+   * most recent first.
+   */
+  @Test
+  public void testListsACreatorsTasksOnlyInsideTheSpaceUnlessKept() {
+    Status spaceBoard = newBoard("space board", "manager:/spaces/team");
+    Task inSpace = createdTask("in a space", spaceBoard);
+    Task request = createdTask("a request in a space", spaceBoard);
+    Task inPlain = createdTask("on a board with no space", newBoard("plain board", "owner"));
+    Task personal = createdTask("personal", null);
+
+    Identity formerMember = new Identity("maker");
+    // "_" is a LIKE wildcard: unescaped, this other space's group would match /spaces/team
+    Identity otherSpace = new Identity("maker", Set.of(new MembershipEntry("/spaces/te_m", "member")));
+    Identity member = new Identity("maker", Set.of(new MembershipEntry("/spaces/team", "member")));
+    Set<Long> withoutSpace = Set.of(inPlain.getId(), personal.getId());
+    List<Long> kept = List.of(request.getId());
+
+    assertEquals(withoutSpace, accessibleIds(formerMember, List.of()));
+    assertEquals(withoutSpace, accessibleIds(otherSpace, List.of()));
+    assertEquals(Set.of(inPlain.getId(), personal.getId(), request.getId()), accessibleIds(formerMember, kept));
+    assertEquals(Set.of(inSpace.getId(), request.getId(), inPlain.getId(), personal.getId()), accessibleIds(member, List.of()));
+    assertEquals(Set.of(), accessibleIds(new Identity("stranger"), kept));
+
+    List<Long> outside = List.of(request.getId(), inSpace.getId());
+    assertEquals(outside, tDAO.findCreatedTaskIdsOutsideSpaces(formerMember, 10));
+    assertEquals(outside, tDAO.findCreatedTaskIdsOutsideSpaces(otherSpace, 10));
+    assertEquals(List.of(request.getId()), tDAO.findCreatedTaskIdsOutsideSpaces(formerMember, 1));
+    assertEquals(List.of(), tDAO.findCreatedTaskIdsOutsideSpaces(member, 10));
+    assertEquals(List.of(), tDAO.findCreatedTaskIdsOutsideSpaces(new Identity("stranger"), 10));
+  }
+
+  /**
+   * A space named by the participators of a project alone holds its cards as
+   * one named by its managers does (EXO-97360): their creator is listed them
+   * only while a member of that space, or when they are kept. Mutants: the
+   * participators left out of the search for any space, or for the reader's
+   * spaces.
+   */
+  @Test
+  public void testListsACreatorsTasksByTheSpaceOfTheParticipators() {
+    Project board = new Project("team board", "", null, new HashSet<>(Set.of("owner")), new HashSet<>(Set.of("publisher:/spaces/team")));
+    board = daoHandler.getProjectHandler().create(board);
+    Status column = newStatusInstance("To do", 1);
+    column.setProject(board);
+    Task task = createdTask("on a board the space participates in", daoHandler.getStatusHandler().create(column));
+
+    Identity formerMember = new Identity("maker");
+    // Not a membership the board names: the space alone lets the creator in
+    Identity member = new Identity("maker", Set.of(new MembershipEntry("/spaces/team", "member")));
+
+    assertEquals(Set.of(), accessibleIds(formerMember, List.of()));
+    assertEquals(Set.of(task.getId()), accessibleIds(formerMember, List.of(task.getId())));
+    assertEquals(Set.of(task.getId()), accessibleIds(member, List.of()));
+    assertEquals(List.of(task.getId()), tDAO.findCreatedTaskIdsOutsideSpaces(formerMember, 10));
+    assertEquals(List.of(), tDAO.findCreatedTaskIdsOutsideSpaces(member, 10));
+  }
+
+  /**
    * Lists the ids of the projects a reader collaborates on.
    *
    * @param reader the reader
@@ -1821,6 +1885,41 @@ public class TestTaskDAO extends AbstractTest {
     mention.getMentionedUsers().add("mentioned");
     cDAO.create(mention);
     return task;
+  }
+
+  /**
+   * Creates a task, in a column or personal, created by {@code maker} and
+   * assigned to nobody.
+   *
+   * @param title the task title
+   * @param column its column, null for a personal task
+   * @return the task
+   */
+  private Task createdTask(String title, Status column) {
+    Task task = newTaskInstance(title, "", null);
+    task.setCreatedBy("maker");
+    task.setStatus(column);
+    return tDAO.create(task);
+  }
+
+  /**
+   * Lists the ids of the tasks a reader may see, given those they created
+   * outside their spaces and keep.
+   *
+   * @param reader the reader
+   * @param keptTaskIds the ids of the kept tasks
+   * @return the ids listed, also checked against the count
+   */
+  private Set<Long> accessibleIds(Identity reader, List<Long> keptTaskIds) {
+    TaskQuery query = new TaskQuery();
+    query.setAccessible(reader, List.of(), keptTaskIds);
+    Task[] tasks = ListUtil.load(tDAO.findTasks(query), 0, -1);
+    try {
+      assertEquals(tasks.length, tDAO.findTasks(query).getSize());
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+    return Arrays.stream(tasks).map(Task::getId).collect(Collectors.toSet());
   }
 
   /**

@@ -250,10 +250,11 @@ public class TestTaskRestService {
   }
 
   /**
-   * The requester of a process request, creator of a task whose project
-   * belongs to a space they are not a member of, gets the card read-only with
-   * the right to comment on it (US19). Mutant: the comment right told from the
-   * edit one alone.
+   * The creator of a task whose project belongs to a space they are not a
+   * member of is refused the card (EXO-97360). When the task keeps its
+   * creator's access, as a process request does for its requester, they get the
+   * card read-only with the right to comment on it (US19). Mutant: the comment
+   * right told from the edit one alone.
    */
   @Test
   public void testGetTaskByIdLetsACreatorOutsideTheSpaceCommentWithoutEditing() throws Exception {
@@ -284,6 +285,8 @@ public class TestTaskRestService {
     try (MockedStatic<CommonsUtils> commonsUtils = mockStatic(CommonsUtils.class)) {
       commonsUtils.when(() -> CommonsUtils.getService(UserACL.class)).thenReturn(userAcl);
       ConversationState.setCurrent(new ConversationState(new Identity("john")));
+      assertEquals(Response.Status.NOT_FOUND.getStatusCode(), taskRestService.getTaskById(1L).getStatus());
+      when(taskService.isCreatorAccessKept(1)).thenReturn(true);
 
       Response response = taskRestService.getTaskById(1L);
 
@@ -1060,9 +1063,10 @@ public class TestTaskRestService {
   }
 
   /**
-   * The creator of a task in a space project who is not a member of the space,
-   * as the requester of a process request is, comments on it, while an
-   * outsider is refused (EXO-94925).
+   * The creator of a task in a space project who is not a member of the space
+   * comments on it when the task keeps its creator's access, as a process
+   * request does (EXO-94925), and is refused otherwise (EXO-97360), as an
+   * outsider is.
    */
   @Test
   public void testAddTaskCommentAsCreatorOutsideTheSpace() throws Exception {
@@ -1091,6 +1095,8 @@ public class TestTaskRestService {
     when(commentService.getComment(1L)).thenReturn(comment);
 
     ConversationState.setCurrent(new ConversationState(new Identity("requester")));
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), taskRestService.addTaskComment("commentText", 1).getStatus());
+    when(taskService.isCreatorAccessKept(1)).thenReturn(true);
     assertEquals(Response.Status.OK.getStatusCode(), taskRestService.addTaskComment("commentText", 1).getStatus());
 
     ConversationState.setCurrent(new ConversationState(new Identity("outsider")));
@@ -1099,7 +1105,8 @@ public class TestTaskRestService {
 
   /**
    * The creator of a task in a space project who is not a member of the space
-   * answers a comment on it, while an outsider is refused (EXO-94925).
+   * answers a comment on it when the task keeps its creator's access
+   * (EXO-94925), and is refused otherwise (EXO-97360), as an outsider is.
    */
   @Test
   public void testAddTaskSubCommentAsCreatorOutsideTheSpace() throws Exception {
@@ -1128,6 +1135,8 @@ public class TestTaskRestService {
     when(commentService.getComment(2L)).thenReturn(comment);
 
     ConversationState.setCurrent(new ConversationState(new Identity("requester")));
+    assertEquals(Response.Status.NOT_FOUND.getStatusCode(), taskRestService.addTaskSubComment("commentText", 7L, 1).getStatus());
+    when(taskService.isCreatorAccessKept(1)).thenReturn(true);
     assertEquals(Response.Status.OK.getStatusCode(), taskRestService.addTaskSubComment("commentText", 7L, 1).getStatus());
 
     ConversationState.setCurrent(new ConversationState(new Identity("outsider")));
@@ -1545,6 +1554,7 @@ public class TestTaskRestService {
     requested.setStatus(otherSpaceStatus);
     when(taskService.filterTasks(argThat((TaskListFilter f) -> isListFilter(f, "john", null, null))))
         .thenReturn(new TasksList(Arrays.asList(assigned, mentioned, requested), 3));
+    when(taskService.isCreatorAccessKept(30)).thenReturn(true);
     UserACL userAcl = mock(UserACL.class);
     lenient().when(userAcl.getAdminGroups()).thenReturn("/platform/administrators");
     org.exoplatform.social.core.identity.model.Identity johnIdentity = mock(org.exoplatform.social.core.identity.model.Identity.class);
