@@ -161,24 +161,6 @@ export default {
         }
       }, 100);
     });
-    const thiss = this;
-    $('body').suggester('addProvider', 'task:people', function (query, callback) {
-      const _this = this;
-      const projectId = thiss.task.status ? thiss.task.status.project.id : null;
-      thiss.$taskDrawerApi.findUsersToMention(projectId, query).then((data) => {
-        const result = [];
-        for (let i = 0; i < data.length; i++) {
-          const d = data[i];
-          const item = {
-            uid: d.id.substr(1),
-            name: d.name,
-            avatar: d.avatar
-          };
-          result.push(item);
-        }
-        callback.call(_this, result);
-      });
-    });
   },
   beforeDestroy() {
     document.removeEventListener('Task-comments-drawer-closed', this.reset);
