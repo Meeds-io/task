@@ -333,7 +333,6 @@ export default {
             });
           }
         }
-        const managers = this.manager;
         if (typeof projects.id !== 'undefined' && projects.id!== '') {
           this.postProject = true;
           return this.$projectService.updateProjectInfo(projects).then(project => {
@@ -344,14 +343,6 @@ export default {
             this.$refs.projectManager.showManager_(false);
             this.$refs.projectParticipator.showParticipant_(false);
             this.$root.$emit('show-alert',{type: 'success',message: this.$t('alert.success.project.updated')} );
-          }).then(() => {
-            this.project.managerIdentities = managers.map(user => ({
-              avatar: user.profile.avatarUrl,
-              displayName: user.profile.fullName || user.profile.fullname,
-              username: user.remoteId,
-            }));
-          }).then(() => {
-            this.$root.$emit('update-projects-list-avatar', this.project.managerIdentities);
           })
             .catch(e => {
               console.error('Error updating project', e);

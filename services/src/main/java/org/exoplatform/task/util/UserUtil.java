@@ -186,6 +186,8 @@ public final class UserUtil {
     }
     Profile profile = id.getProfile();
     org.exoplatform.task.model.User user = new org.exoplatform.task.model.User(userName,  profile.getEmail(),  null,  null, profile.getFullName(), profile.getAvatarUrl(), profile.getUrl());
+    user.setEnable(id.isEnable());
+    user.setDeleted(id.isDeleted());
     user.setExternal(CommentUtil.isExternal(userName));
     return user;
   }
