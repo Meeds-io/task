@@ -374,6 +374,23 @@ public class TaskQuery extends Query implements Cloneable {
   }
 
   /**
+   * Selects the open tasks that entered their column before the given date
+   * and have not left it since, as their change log records it: created
+   * before the date, with no status or project change at or after it. A task
+   * with no creation date is selected on its change log alone.
+   *
+   * @param since the earliest date of the moves that leave a task out,
+   *          included; null for no condition
+   */
+  public void setNotMovedSince(Date since) {
+    if (since != null) {
+      setCompleted(false);
+      add(Conditions.or(isNull(TASK_CREATED_TIME), lt(TASK_CREATED_TIME, since)));
+      add(notLoggedSince(STATUS_CHANGE_ACTIONS, since));
+    }
+  }
+
+  /**
    * Selects the tasks in the given status, a column of a project
    * (EXO-91902).
    *
@@ -382,6 +399,17 @@ public class TaskQuery extends Query implements Cloneable {
   public void setStatusId(Long statusId) {
     if (statusId != null) {
       add(eq(TASK_STATUS_ID, statusId));
+    }
+  }
+
+  /**
+   * Selects the tasks in one of the given statuses, columns of projects.
+   *
+   * @param statusIds the status identifiers; null for no condition
+   */
+  public void setStatusIds(List<Long> statusIds) {
+    if (statusIds != null) {
+      add(in(TASK_STATUS_ID, statusIds));
     }
   }
 

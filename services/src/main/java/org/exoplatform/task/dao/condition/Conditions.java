@@ -127,6 +127,20 @@ public class Conditions {
     return new SingleCondition<>(SingleCondition.LOGGED_SINCE, TASK_LOGS, new LoggedSince(actionNames, since));
   }
 
+  /**
+   * Selects the tasks {@link #loggedSince(List, Date)} leaves out: those with
+   * no change log entry of any of the given actions at or after the given
+   * date.
+   *
+   * @param actionNames the change log action names, such as
+   *          {@code edit_status}
+   * @param since the earliest date of the entries looked for, included
+   * @return the condition
+   */
+  public static SingleCondition<LoggedSince> notLoggedSince(List<String> actionNames, Date since) {
+    return new SingleCondition<>(SingleCondition.NOT_LOGGED_SINCE, TASK_LOGS, new LoggedSince(actionNames, since));
+  }
+
   public static AggregateCondition and(Condition... cond) {
     return new AggregateCondition(AggregateCondition.AND, new ArrayList<Condition>(Arrays.asList(cond)));
   }

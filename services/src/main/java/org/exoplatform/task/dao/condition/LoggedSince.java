@@ -24,7 +24,8 @@ import java.util.List;
 /**
  * The value of a {@link SingleCondition#LOGGED_SINCE} condition: a task has
  * one change log entry whose action is one of {@code actionNames} and whose
- * date is at or after {@code since}.
+ * date is at or after {@code since}; and of a
+ * {@link SingleCondition#NOT_LOGGED_SINCE} one: it has none.
  *
  * @param actionNames the change log action names, such as
  *          {@code edit_status}

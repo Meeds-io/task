@@ -42,6 +42,13 @@ public class SingleCondition<T> extends Condition implements Cloneable {
    */
   public static final String LOGGED_SINCE = "logged_since";
 
+  /**
+   * A task has no change log entry of any of some actions at or after a date,
+   * a task without entries included; the value and the field are those of
+   * {@link #LOGGED_SINCE}.
+   */
+  public static final String NOT_LOGGED_SINCE = "not_logged_since";
+
   final String type;
   final String field;
   final T value;

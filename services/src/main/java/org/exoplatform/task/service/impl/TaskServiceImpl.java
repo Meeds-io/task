@@ -371,6 +371,25 @@ public class TaskServiceImpl implements TaskService {
         return changes;
     }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Map<Long, Date> getStatusEntryDates(List<TaskDto> tasks, Date before) {
+        Map<Long, Date> dates = new HashMap<>();
+        if (tasks == null || tasks.isEmpty()) {
+            return dates;
+        }
+        tasks.stream()
+             .filter(task -> task.getCreatedTime() != null)
+             .forEach(task -> dates.put(task.getId(), task.getCreatedTime()));
+        taskStorage.getLatestTaskLogsBefore(tasks.stream().map(TaskDto::getId).distinct().toList(),
+                                            before,
+                                            TaskQuery.STATUS_CHANGE_ACTIONS)
+                   .forEach(log -> dates.put(log.getTask().getId(), new Date(log.getCreatedTime())));
+        return dates;
+    }
+
 
     @Override
     public List<TaskDto> findTasks(TaskQuery query, int offset, int limit) throws Exception {

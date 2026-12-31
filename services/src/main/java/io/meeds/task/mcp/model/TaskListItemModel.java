@@ -92,6 +92,13 @@ public class TaskListItemModel {
   private String             createdDate;
 
   /**
+   * When the task entered its column, formatted as created_date, in a listing
+   * with {@code not_moved_for_working_days}; none otherwise.
+   */
+  @JsonProperty("in_status_since")
+  private String             inStatusSince;
+
+  /**
    * The days an open task is past its due date, in the user's time zone;
    * none for a task not overdue.
    */
@@ -192,6 +199,7 @@ public class TaskListItemModel {
          startDate,
          dueDate,
          createdDate,
+         null,
          daysOverdue,
          priority,
          commentsCount,

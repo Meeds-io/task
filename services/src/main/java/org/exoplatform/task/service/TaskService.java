@@ -350,6 +350,23 @@ public interface TaskService {
      */
     Map<Long, List<TaskFieldChange>> getTasksChanges(List<TaskDto> tasks, Date since);
 
+    /**
+     * Tells when tasks that have not moved since a date entered their
+     * column: their latest status or project change before that date, as
+     * their change log records it, or their creation when it records none.
+     * The change log is read in one query whatever the number of tasks.
+     * Deleting a column moves its tasks without a change log entry, and an
+     * upgrade left some old entries without a date: such a move isn't seen, and
+     * the task keeps the date of its move before that, else of its creation.
+     *
+     * @param tasks tasks {@link TaskQuery#setNotMovedSince(Date)} selected
+     *          with that date
+     * @param before the date they have not moved since
+     * @return the date of each task, by task id; a task with neither a
+     *         recorded move nor a creation date is left out
+     */
+    Map<Long, Date> getStatusEntryDates(List<TaskDto> tasks, Date before);
+
     //TODO: should use via #findTasks(TaskQuery)?
     TaskDto findTaskByActivityId(String activityId);
 

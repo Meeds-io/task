@@ -311,7 +311,9 @@ public class TaskToolDefinitionSpaceScopeTest {
    * to its completed tasks (EXO-94538), and unassigned_only to its tasks with
    * no assignee (EXO-94785); group_by splits that one project's tasks, as
    * group_by_project counts it, so that the workload of a run limited to a
-   * space is one grouped call per project of that space (EXO-94747).
+   * space is one grouped call per project of that space (EXO-94747);
+   * not_moved_for_working_days and status_name narrow it to the tasks that
+   * stay in one of its columns.
    * Mutant: the declaration dropped, the resolver or the object argument
    * changed, or an argument added to the accepted ones.
    */
@@ -338,7 +340,9 @@ public class TaskToolDefinitionSpaceScopeTest {
                          "priority",
                          "completed_only",
                          "unassigned_only",
-                         "group_by"),
+                         "group_by",
+                         "not_moved_for_working_days",
+                         "status_name"),
                  allowed(tool));
     JsonNode properties = MAPPER.readTree(tool.getInputSchema()).path("properties");
     assertTrue(properties.has("project_id"));
@@ -391,6 +395,8 @@ public class TaskToolDefinitionSpaceScopeTest {
     assertEquals(inSpace, service.enforce("list_tasks", tool, inSpace, read));
     String byTitle = "{\"project_id\":7,\"title\":\"Live check 2\"}";
     assertEquals(byTitle, service.enforce("list_tasks", tool, byTitle, read));
+    String stuck = "{\"project_id\":7,\"status_name\":\"In Progress\",\"not_moved_for_working_days\":5,\"limit\":100}";
+    assertEquals(stuck, service.enforce("list_tasks", tool, stuck, read));
     String inSpaceAsString = "{\"project_id\":\"7\"}";
     assertEquals(inSpaceAsString, service.enforce("list_tasks", tool, inSpaceAsString, read));
     for (String outside : List.of("{\"project_id\":8}",

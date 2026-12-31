@@ -53,7 +53,7 @@ public class TaskToolDefinitionUpgradesTest {
   private static final JsonMapper          MAPPER                   = JsonMapper.builder().build();
 
   /** How many earlier definitions of each changed tool the history of every ref holds. */
-  private static final Map<String, Integer> EARLIER_DEFINITIONS      = Map.ofEntries(Map.entry("list_tasks", 39),
+  private static final Map<String, Integer> EARLIER_DEFINITIONS      = Map.ofEntries(Map.entry("list_tasks", 40),
                                                                             Map.entry("list_assigned_tasks", 17),
                                                                             Map.entry("list_projects", 7),
                                                                             Map.entry("list_project_activity_since", 1),
@@ -103,6 +103,14 @@ public class TaskToolDefinitionUpgradesTest {
   private static final Map<String, String>  DEFINITIONS_BEFORE_98009 =
                                                                     Map.of("list_assigned_tasks",
                                                                            "ce32ed39f661cec6f57dca2467e8a33e239b93174a2a0ec1b961c9829b1e3f84");
+
+  /**
+   * The definition of list_tasks shipped before not_moved_for_working_days and
+   * status_name (EXO-98510).
+   */
+  private static final Map<String, String>  DEFINITIONS_BEFORE_98510 =
+                                                                    Map.of("list_tasks",
+                                                                           "cf35e169007fb01bdb32aa27ec9401897441f15ff2e2bca444e992adca5d667e");
 
   /**
    * The definitions feature/rtd shipped before EXO-94250, which the
@@ -308,7 +316,8 @@ public class TaskToolDefinitionUpgradesTest {
                                                 DEFINITIONS_BEFORE_95105,
                                                 DEFINITIONS_BEFORE_95690,
                                                 DEFINITIONS_BEFORE_95690_LABELS,
-                                                DEFINITIONS_BEFORE_98009)) {
+                                                DEFINITIONS_BEFORE_98009,
+                                                DEFINITIONS_BEFORE_98510)) {
         if (pinned.containsKey(name)) {
           assertTrue(name, digests.contains(pinned.get(name)));
         }

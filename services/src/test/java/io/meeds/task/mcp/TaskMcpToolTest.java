@@ -94,6 +94,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import org.exoplatform.commons.exception.ObjectNotFoundException;
 import org.exoplatform.portal.config.UserACL;
+import org.exoplatform.services.resources.LocaleConfig;
+import org.exoplatform.services.resources.LocaleConfigService;
 import org.exoplatform.services.resources.ResourceBundleService;
 import org.exoplatform.services.security.Identity;
 import org.exoplatform.services.security.MembershipEntry;
@@ -248,6 +250,9 @@ public class TaskMcpToolTest {
 
   @Mock
   private TaskSpaceScopeResolver  spaceScopeResolver;
+
+  @Mock
+  private LocaleConfigService     localeConfigService;
 
   private boolean                 currentSpaceScoped;
 
@@ -1852,7 +1857,8 @@ public class TaskMcpToolTest {
                                                userAcl,
                                                permanentLinkService,
                                                favoriteService,
-                                               spaceScopeResolver);
+                                               spaceScopeResolver,
+                                               localeConfigService);
     ZoneId profileZone = ZoneId.systemDefault().equals(ZoneId.of("Pacific/Kiritimati")) ? ZoneId.of("Pacific/Pago_Pago")
                                                                                        : ZoneId.of("Pacific/Kiritimati");
     try (MockedStatic<McpToolUtils> mocked = mockStatic(McpToolUtils.class)) {
@@ -1900,7 +1906,7 @@ public class TaskMcpToolTest {
     when(taskService.findTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.singletonList(task));
     when(taskService.countTasks(any())).thenReturn(1);
 
-    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listTasks(null, null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listTasks(null, null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     assertEquals(Date.from(Instant.parse("2026-10-08T00:00:00+02:00")), findDueDateBefore(query.getValue()));
     assertTrue(selectsOpenTasksOnly(query.getValue()));
@@ -1922,7 +1928,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
     when(taskService.countTasks(any())).thenReturn(4);
 
-    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     assertNull(findDueDateBefore(query.getValue()));
     assertTrue(selectsOpenTasksOnly(query.getValue()));
@@ -2027,7 +2033,7 @@ public class TaskMcpToolTest {
                                                                                 null,
                                                                                 null,
                                                                                 null,
-                                                                                null, null, null, null, null, null));
+                                                                                null, null, null, null, null, null, null, null));
     JsonNode tasksJson = JSON.readTree(JSON.writeValueAsString(tasks));
     assertFalse(tasksJson.has("assigned_count"));
     assertFalse(tasksJson.has("coworker_count"));
@@ -2393,7 +2399,7 @@ public class TaskMcpToolTest {
                                                                                   "2026-10-01",
                                                                                   null,
                                                                                   null,
-                                                                                  null, null, null, null, null, null, null, null, null, null, null, null));
+                                                                                  null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     List<Condition> conjunction = conjunction(query.getValue());
     assertTrue(conjunction.stream().anyMatch(c -> isSingle(c, SingleCondition.IN, "status.project.id", List.of(PROJECT_ID))));
@@ -2424,7 +2430,7 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listTasks(null, true, false, null, null, null, null, null, "2026-10-05T08:00:00Z", null, null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, true, false, null, null, null, null, null, "2026-10-05T08:00:00Z", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     LoggedSince loggedSince = findLoggedSince(query.getValue());
     assertEquals(List.of("mark_done"), loggedSince.actionNames());
@@ -2450,8 +2456,8 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listTasks(null, false, false, null, null, null, null, null, null, " john ", 8L, null, null, null, null, null, null, null, null, null, null, null);
-    tool.listTasks(null, false, false, null, null, null, null, null, null, " ", null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, false, false, null, null, null, null, null, null, " john ", 8L, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, false, false, null, null, null, null, null, null, " ", null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     List<Condition> filtered = conjunction(query.getAllValues().get(0));
     assertTrue(filtered.stream()
@@ -2505,7 +2511,7 @@ public class TaskMcpToolTest {
                                                                                       log(1, "created", "ToDo", "2026-10-04T10:00:00Z")));
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(task));
 
-    runWithDateFormatMockResult(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    runWithDateFormatMockResult(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     verify(identityManager).getOrCreateUserIdentity(OTHER_USER);
     verify(identityManager, never()).getOrCreateUserIdentity("ToDo");
@@ -2585,7 +2591,7 @@ public class TaskMcpToolTest {
                                                                                   "2026-09-01",
                                                                                   null,
                                                                                   null,
-                                                                                  null, null, null, null, null, null, null, null, null, null, null, null));
+                                                                                  null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     List<TaskChangeLog> changeLogs = ((TaskWithChangesModel) result.getTasks().get(0)).getChangeLogs();
     assertEquals(1, changeLogs.size());
@@ -2600,7 +2606,7 @@ public class TaskMcpToolTest {
   @Test
   public void overdueOnlyAndCompletedSinceAreRefusedTogether() throws Exception { // NOSONAR
     assertThrows(IllegalArgumentException.class,
-                 () -> tool.listTasks(null, null, false, true, null, null, null, null, "2026-10-01", null, null, null, null, null, null, null, null, null, null, null, null, null));
+                 () -> tool.listTasks(null, null, false, true, null, null, null, null, "2026-10-01", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
     assertThrows(IllegalArgumentException.class, () -> tool.listAssignedTasks(null, 5, true, null, "2026-10-01", null, null, null, null, null));
     verify(taskService, never()).findTasks(any(), anyInt(), anyInt());
   }
@@ -2823,7 +2829,7 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     String condition = describe(query.getValue().getCondition());
     assertTrue(condition, condition.contains("[41, 42]"));
@@ -2834,7 +2840,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(Collections.emptyList());
     when(taskService.countTasks(any())).thenReturn(0);
 
-    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     assertEquals(0, result.getTasks().size());
     assertEquals(0, result.getUsedOffset());
@@ -4243,7 +4249,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(task));
     when(taskService.countTasks(any())).thenReturn(1);
 
-    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     TaskListItemModel item = (TaskListItemModel) result.getTasks().get(0);
     assertEquals(TASK_ID, item.getId());
@@ -4283,7 +4289,7 @@ public class TaskMcpToolTest {
     assertEquals(Set.of("username", "display_name"), fieldNames(json.path("assignee")));
     assertEquals(Set.of("username", "display_name"), fieldNames(json.path("last_comment_author")));
 
-    TaskCollectionModel full = runWithDateFormatMockResult(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel full = runWithDateFormatMockResult(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     TaskModel fullTask = (TaskModel) full.getTasks().get(0);
     assertTrue(fullTask instanceof TaskWithChangeLogModel);
@@ -4316,7 +4322,7 @@ public class TaskMcpToolTest {
       mocked.when(McpToolUtils::getUserTimeZone).thenReturn(TimeZone.getTimeZone("UTC"));
       mocked.when(() -> McpToolUtils.formatDate(any(Date.class)))
             .thenAnswer(invocation -> invocation.getArgument(0, Date.class).toInstant().toString());
-      result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+      result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     TaskListItemModel item = (TaskListItemModel) result.getTasks().get(0);
@@ -4348,7 +4354,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(task));
     when(taskService.countTasks(any())).thenReturn(1);
 
-    TaskCollectionModel full = runWithDateFormatMockResult(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel full = runWithDateFormatMockResult(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     TaskWithChangeLogModel fullTask = (TaskWithChangeLogModel) full.getTasks().get(0);
     assertEquals(2, fullTask.getCommentsCount());
@@ -4387,7 +4393,7 @@ public class TaskMcpToolTest {
       mocked.when(McpToolUtils::getUserTimeZone).thenReturn(TimeZone.getTimeZone("UTC"));
       mocked.when(() -> McpToolUtils.formatDate(any(Date.class)))
             .thenAnswer(invocation -> ((Date) invocation.getArgument(0)).toInstant().toString());
-      result = tool.listTasks(null, false, false, null, 0, 100, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+      result = tool.listTasks(null, false, false, null, 0, 100, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     assertEquals(100, result.getTasks().size());
@@ -4425,10 +4431,10 @@ public class TaskMcpToolTest {
       mocked.when(() -> McpToolUtils.formatDate(any(Date.class)))
             .thenAnswer(invocation -> ((Date) invocation.getArgument(0)).toInstant().toString());
 
-      TaskListItemModel item = (TaskListItemModel) tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)
+      TaskListItemModel item = (TaskListItemModel) tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)
                                                        .getTasks()
                                                        .get(0);
-      TaskModel fullTask = (TaskModel) tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)
+      TaskModel fullTask = (TaskModel) tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)
                                            .getTasks()
                                            .get(0);
       TaskListItemModel assigned = (TaskListItemModel) tool.listAssignedTasks(null, null, null, null, null, null, null, null, null, null).getTasks().get(0);
@@ -4485,7 +4491,7 @@ public class TaskMcpToolTest {
     when(taskService.countTasks(any())).thenReturn(1);
 
     for (Boolean includeDescription : new Boolean[] { null, false }) {
-      TaskListItemModel listed = (TaskListItemModel) runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, includeDescription, null, null, null, null, null, null, null, null, null, null)).getTasks()
+      TaskListItemModel listed = (TaskListItemModel) runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, includeDescription, null, null, null, null, null, null, null, null, null, null, null, null)).getTasks()
                                                                                                                                                                                       .get(0);
       TaskListItemModel assigned = (TaskListItemModel) runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, includeDescription, null, null, null, null)).getTasks()
                                                                                                                                                                   .get(0);
@@ -4528,7 +4534,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(shortTask, longTask));
     when(taskService.countTasks(any())).thenReturn(2);
 
-    List<?> listed = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null, null)).getTasks();
+    List<?> listed = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null, null, null, null)).getTasks();
     List<?> assigned = runWithDateFormatMockResult(() -> tool.listAssignedTasks(null, null, null, null, null, true, null, null, null, null)).getTasks();
 
     for (List<?> items : List.of(listed, assigned)) {
@@ -4562,7 +4568,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
     when(projectService.findProjects(any(ProjectQuery.class), anyInt(), anyInt())).thenReturn(Collections.emptyList());
 
-    TaskCollectionModel tasks = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, 101, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel tasks = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, 101, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
     verify(taskService).findLastUpdatedTasks(any(), eq(0), eq(100));
     assertEquals(100, tasks.getUsedLimit());
 
@@ -4573,7 +4579,7 @@ public class TaskMcpToolTest {
     verify(projectService).findProjects(any(ProjectQuery.class), eq(0), eq(100));
     assertEquals(100, projects.getUsedLimit());
 
-    runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, 100, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, null, 100, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
     verify(taskService, times(3)).findLastUpdatedTasks(any(), eq(0), eq(100));
 
     assertEquals(100, TaskMcpTool.getLimit(101));
@@ -4603,7 +4609,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), eq(30), eq(10))).thenReturn(Collections.emptyList());
     when(taskService.countTasks(any())).thenReturn(25);
 
-    TaskCollectionModel first = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, 0, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel first = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, 0, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
     assertTrue(first.isHasMore());
     assertEquals(Integer.valueOf(10), first.getNextOffset());
     JsonNode json = JSON.readTree(JSON.writeValueAsString(first));
@@ -4612,12 +4618,12 @@ public class TaskMcpToolTest {
     assertEquals(25, json.path("count").asInt());
     assertEquals(10, json.path("used_limit").asInt());
 
-    TaskCollectionModel last = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, 20, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel last = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, 20, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
     assertFalse(last.isHasMore());
     assertNull(last.getNextOffset());
     assertFalse(JSON.readTree(JSON.writeValueAsString(last)).has("next_offset"));
 
-    TaskCollectionModel past = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, 30, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel past = runWithDateFormatMockResult(() -> tool.listTasks(null, false, false, null, 30, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
     assertFalse(past.isHasMore());
     assertNull(past.getNextOffset());
 
@@ -4895,7 +4901,8 @@ public class TaskMcpToolTest {
                                            userAcl,
                                            permanentLinkService,
                                            favoriteService,
-                                           spaceScopeResolver);
+                                           spaceScopeResolver,
+                                           localeConfigService);
     ActingIdentity limited = mock(ActingIdentity.class);
     when(limited.spaceScope()).thenReturn(7L);
     ActingIdentity unlimited = mock(ActingIdentity.class);
@@ -4932,7 +4939,8 @@ public class TaskMcpToolTest {
                                            userAcl,
                                            permanentLinkService,
                                            favoriteService,
-                                           spaceScopeResolver);
+                                           spaceScopeResolver,
+                                           localeConfigService);
     ActingIdentity limited = mock(ActingIdentity.class);
     when(limited.spaceScope()).thenReturn(7L);
     ActingIdentity unlimited = mock(ActingIdentity.class);
@@ -5131,7 +5139,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
     when(taskService.countTasks(any())).thenReturn(0);
 
-    tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     Condition condition = query.getValue().getCondition();
     assertEquals(Collections.singletonList(PROJECT_ID + 1), valuesOf(condition, Conditions.TASK_PROJECT));
@@ -5165,7 +5173,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(Arrays.asList(departedTask, ownTask));
     when(taskService.countTasks(any())).thenReturn(2);
 
-    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     assertEquals(1, result.getTasks().size());
     assertEquals(TASK_ID, ((TaskListItemModel) result.getTasks().get(0)).getId());
@@ -5269,7 +5277,7 @@ public class TaskMcpToolTest {
                                                                 .thenReturn(Collections.singletonList(task));
     when(taskService.countTasks(any())).thenReturn(1);
 
-    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listTasks(PROJECT_ID, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel result = runWithDateFormatMockResult(() -> tool.listTasks(PROJECT_ID, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     assertEquals(1, result.getTasks().size());
     assertEquals(1L, result.getCount());
@@ -5293,7 +5301,7 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listTasks(PROJECT_ID, false, false, null, null, null, "  Live Check 2 ", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(PROJECT_ID, false, false, null, null, null, "  Live Check 2 ", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     List<Condition> conjunction = conjunction(query.getValue());
     assertTrue(conjunction.stream().anyMatch(c -> isSingle(c, SingleCondition.IN, "status.project.id", List.of(PROJECT_ID))));
@@ -5314,8 +5322,8 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listTasks(null, false, false, null, null, null, "Live", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
-    tool.listTasks(null, false, false, null, null, null, "  ", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, false, false, null, null, null, "Live", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, false, false, null, null, null, "  ", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     List<Condition> withTitle = conjunction(query.getAllValues().get(0));
     assertTrue(withTitle.stream()
@@ -5332,14 +5340,14 @@ public class TaskMcpToolTest {
     when(projectService.getProject(PROJECT_ID)).thenReturn(project);
     when(project.canView(currentIdentity)).thenReturn(false);
 
-    tool.listTasks(PROJECT_ID, false, false, null, 0, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(PROJECT_ID, false, false, null, 0, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
   }
 
   @Test(expected = ObjectNotFoundException.class)
   public void listTasksWithProjectWhenProjectServiceThrowsEntityNotFoundShouldThrowObjectNotFound() throws Exception { // NOSONAR
     when(projectService.getProject(PROJECT_ID)).thenThrow(new EntityNotFoundException(PROJECT_ID, ProjectDto.class));
 
-    tool.listTasks(PROJECT_ID, false, false, null, 0, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(PROJECT_ID, false, false, null, 0, 10, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
   }
 
   @Test
@@ -5899,7 +5907,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(task));
     when(taskService.countTasks(any())).thenReturn(1);
 
-    TaskCollectionModel result = runWithInstantDates(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel result = runWithInstantDates(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     List<TaskChangeLog> changeLogs = ((TaskWithChangeLogModel) result.getTasks().get(0)).getChangeLogs();
     assertEquals(List.of("edit_title", "edit_status", "commented"), changeLogs.stream().map(TaskChangeLog::getActionId).toList());
@@ -5923,7 +5931,7 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(task));
     when(taskService.countTasks(any())).thenReturn(1);
 
-    TaskCollectionModel result = runWithInstantDates(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel result = runWithInstantDates(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
     assertEquals("2026-09-01T08:00:00Z", ((TaskWithChangeLogModel) result.getTasks().get(0)).getUpdatedDate());
   }
@@ -5986,8 +5994,8 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null);
-    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, null);
 
     List<Condition> undated = conjunction(query.getAllValues().get(0));
     assertTrue(undated.stream()
@@ -6013,8 +6021,8 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, "2026-11-09", "2026-11-15", null, null, null, null, null, null, null);
-    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, "2026-11-15T18:00:00+01:00", null, null, null, null, null, null, null);
+    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, "2026-11-09", "2026-11-15", null, null, null, null, null, null, null, null, null);
+    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, "2026-11-15T18:00:00+01:00", null, null, null, null, null, null, null, null, null);
 
     List<Condition> days = conjunction(query.getAllValues().get(0));
     assertTrue(days.stream().anyMatch(c -> isSingle(c, SingleCondition.GTE, "dueDate", Date.from(Instant.parse("2026-11-08T23:00:00Z")))));
@@ -6035,14 +6043,14 @@ public class TaskMcpToolTest {
   @Test
   public void listTasksRefusesNoDueDateWithARangeOrOverdue() { // NOSONAR
     IllegalArgumentException range = assertThrows(IllegalArgumentException.class,
-                                                  () -> tool.listTasks(null, null, false, null, null, null, null, null, null, null, null, null, true, null, "2026-11-15", null, null, null, null, null, null, null));
+                                                  () -> tool.listTasks(null, null, false, null, null, null, null, null, null, null, null, null, true, null, "2026-11-15", null, null, null, null, null, null, null, null, null));
     assertTrue(range.getMessage().contains("without_due_date"));
     assertTrue(range.getMessage().contains("due_from/due_to"));
     IllegalArgumentException overdue = assertThrows(IllegalArgumentException.class,
-                                                    () -> tool.listTasks(null, null, false, true, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null));
+                                                    () -> tool.listTasks(null, null, false, true, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null, null, null));
     assertTrue(overdue.getMessage().contains("overdue_only"));
     IllegalArgumentException noDate = assertThrows(IllegalArgumentException.class,
-                                                   () -> tool.listTasks(null, null, false, null, null, null, null, null, null, null, null, null, null, null, "2026-13-45", null, null, null, null, null, null, null));
+                                                   () -> tool.listTasks(null, null, false, null, null, null, null, null, null, null, null, null, null, null, "2026-13-45", null, null, null, null, null, null, null, null, null));
     assertTrue(noDate.getMessage().startsWith("due_to"));
     verify(taskService, never()).findLastUpdatedTasks(any(), anyInt(), anyInt());
   }
@@ -6067,7 +6075,7 @@ public class TaskMcpToolTest {
     when(taskService.countTasksByProject(counted.capture())).thenReturn(List.of(new ProjectTaskCountDto(8L, "Alpha", 40L)),
                                                                         List.of(new ProjectTaskCountDto(8L, "Alpha", 90L)));
 
-    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, Priority.HIGH, null, null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, Priority.HIGH, null, null, null, null, null, null, null);
 
     TaskQuery query = listed.getValue();
     assertTrue(conjunction(query).stream().anyMatch(c -> isSingle(c, SingleCondition.EQ, "priority", Priority.HIGH)));
@@ -6141,7 +6149,7 @@ public class TaskMcpToolTest {
                                                                         List.of(new ProjectTaskCountDto(8L, "Alpha", 2L),
                                                                                 new ProjectTaskCountDto(9L, "zeta", 1L)));
 
-    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null);
 
     assertSame(listed.getValue(), counted.getAllValues().get(0));
     TaskQuery open = counted.getAllValues().get(1);
@@ -6168,7 +6176,7 @@ public class TaskMcpToolTest {
 
     // a listing narrowed by its due date counts the open tasks of every board
     // still, and no overdue ones, which it does not count (EXO-94935)
-    TaskCollectionModel narrowed = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, true, null, null, true, null, null, null, null, null, null);
+    TaskCollectionModel narrowed = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, true, null, null, true, null, null, null, null, null, null, null, null);
     assertEquals(5, counted.getAllValues().size());
     assertFalse("the open count is every open task of the board the user can access", hasDueDateCondition(counted.getAllValues().get(4)));
     assertNull(narrowed.getProjects().get(0).getOverdueCount());
@@ -6198,7 +6206,7 @@ public class TaskMcpToolTest {
                                                                         List.of(new ProjectTaskCountDto(8L, "Oualid Opportunités (copy)", 40L)),
                                                                         List.of(new ProjectTaskCountDto(8L, "Oualid Opportunités (copy)", 19L)));
 
-    TaskCollectionModel unassigned = runWithDateFormatMockResult(() -> tool.listTasks(null, null, false, null, 0, 1, null, null, null, null, null, null, null, null, null, null, null, "project", null, null, true, true));
+    TaskCollectionModel unassigned = runWithDateFormatMockResult(() -> tool.listTasks(null, null, false, null, 0, 1, null, null, null, null, null, null, null, null, null, null, null, "project", null, null, true, true, null, null));
 
     JsonNode json = JSON.readTree(JSON.writeValueAsString(unassigned));
     JsonNode row = json.path("projects").path(0);
@@ -6217,7 +6225,7 @@ public class TaskMcpToolTest {
     assertTrue("the split counts the listing's open tasks", selectsOpenTasksOnly(split));
     assertEquals("the split is the listing's own query, its open tasks only", leafConditions(listed).size() + 1, leafConditions(split).size());
 
-    TaskCollectionModel overdueUnassigned = runWithDateFormatMockResult(() -> tool.listTasks(null, null, false, true, 0, 1, null, null, null, null, null, null, null, null, null, null, null, "project", null, null, true, true));
+    TaskCollectionModel overdueUnassigned = runWithDateFormatMockResult(() -> tool.listTasks(null, null, false, true, 0, 1, null, null, null, null, null, null, null, null, null, null, null, "project", null, null, true, true, null, null));
 
     assertNull(overdueUnassigned.getProjects().get(0).getOverdueCount());
     assertNull("an overdue listing selects open tasks only", overdueUnassigned.getSelectedOpenCount());
@@ -6239,7 +6247,7 @@ public class TaskMcpToolTest {
   public void listTasksCountsBoardsOnlyWhenAsked() throws Exception { // NOSONAR
     when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    TaskCollectionModel plain = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null);
+    TaskCollectionModel plain = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null, null, null, null);
     assertNull(plain.getProjects());
     assertNull(plain.getProjectCount());
     assertNull(plain.getSummary());
@@ -6247,7 +6255,7 @@ public class TaskMcpToolTest {
     verify(taskService, never()).countTasksByProject(any());
 
     when(taskService.countTasksByProject(any())).thenReturn(List.of());
-    TaskCollectionModel none = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null);
+    TaskCollectionModel none = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null);
     assertEquals(List.of(), none.getProjects());
     assertEquals(Integer.valueOf(0), none.getProjectCount());
     assertEquals(Integer.valueOf(0), none.getOpenProjectCount());
@@ -6277,7 +6285,7 @@ public class TaskMcpToolTest {
     long onBoards = counts.stream().mapToLong(ProjectTaskCountDto::getCount).sum();
     when(taskService.countTasks(any())).thenReturn((int) onBoards + 7);
 
-    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, true, null, null, true, null, null, null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, true, null, null, true, null, null, null, null, null, null, null, null);
 
     assertEquals(TaskMcpTool.MAX_PROJECT_COUNTS, result.getProjects().size());
     assertEquals(Integer.valueOf(1), result.getProjectsNotListed());
@@ -6309,7 +6317,7 @@ public class TaskMcpToolTest {
     when(taskService.countTasks(any())).thenReturn(25);
     when(taskService.countTasksByProject(any())).thenReturn(List.of(new ProjectTaskCountDto(8L, "Alpha", 25L)));
 
-    TaskCollectionModel counting = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 1, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null));
+    TaskCollectionModel counting = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 1, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null));
     assertFalse(counting.isHasMore());
     assertNull(counting.getNextOffset());
     JsonNode json = JSON.readTree(JSON.writeValueAsString(counting));
@@ -6317,11 +6325,11 @@ public class TaskMcpToolTest {
     assertFalse(json.has("next_offset"));
     assertEquals(25, json.path("count").asInt());
 
-    TaskCollectionModel page = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 10, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null));
+    TaskCollectionModel page = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 10, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null));
     assertTrue(page.isHasMore());
     assertEquals(Integer.valueOf(10), page.getNextOffset());
 
-    TaskCollectionModel plain = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel plain = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
     assertTrue(plain.isHasMore());
     assertEquals(Integer.valueOf(1), plain.getNextOffset());
   }
@@ -6348,18 +6356,18 @@ public class TaskMcpToolTest {
     when(taskService.countTasks(any())).thenReturn(25);
     when(taskService.countTasksByProject(any())).thenReturn(List.of(new ProjectTaskCountDto(8L, "Alpha", 25L)));
 
-    TaskCollectionModel counting = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 1, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null));
+    TaskCollectionModel counting = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 1, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null));
     assertTrue(counting.getTasks().isEmpty());
     assertTrue(counting.getSummary(), counting.getSummary().endsWith(TaskMcpTool.COUNTS_ONLY_SUMMARY));
     JsonNode json = JSON.readTree(JSON.writeValueAsString(counting));
     assertEquals(0, json.path("tasks").size());
     assertEquals(25, json.path("count").asInt());
 
-    TaskCollectionModel page = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 10, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null));
+    TaskCollectionModel page = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 10, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null));
     assertEquals(10, page.getTasks().size());
     assertFalse(page.getSummary(), page.getSummary().contains(TaskMcpTool.COUNTS_ONLY_SUMMARY));
 
-    TaskCollectionModel plain = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+    TaskCollectionModel plain = runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, 0, 1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
     assertEquals(1, plain.getTasks().size());
     assertNull(plain.getSummary());
   }
@@ -6384,7 +6392,7 @@ public class TaskMcpToolTest {
                                                                     new ProjectTaskCountDto(9L, "Beta", 20L),
                                                                     new ProjectTaskCountDto(10L, "Gamma", 5L)));
 
-    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null, null, null, null);
 
     assertEquals(Long.valueOf(10L), result.getPersonalCount());
     assertEquals(Integer.valueOf(3), result.getOpenProjectCount());
@@ -6425,7 +6433,7 @@ public class TaskMcpToolTest {
                                                                                                           new TaskGroupCountDto("22", "Done", 8L, "Alpha", 1L),
                                                                                                           new TaskGroupCountDto("31", "To do", 9L, "Beta", 1L)));
 
-    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "project", null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "project", null, null, null, null, null, null);
 
     assertEquals(List.of(new StatusTaskCountModel(21L, "To Do", 2L), new StatusTaskCountModel(22L, "Done", 1L)),
                  result.getProjects().get(0).getByStatus());
@@ -6464,7 +6472,7 @@ public class TaskMcpToolTest {
     when(taskService.countTasksByGroup(any(), eq(TaskGrouping.ASSIGNEE))).thenAnswer(invocation -> selectsOpenTasksOnly(invocation.getArgument(0)) ? open
                                                                                                                                                  : selected);
 
-    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, 1, null, null, null, null, null, null, null, null, null, null, null, " Assignee ", null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, 1, null, null, null, null, null, null, null, null, null, null, null, " Assignee ", null, null, null, null, null, null);
 
     assertEquals(List.of(new TaskGroupCountModel("ann", "ann", null, null, 5L, 0L),
                          new TaskGroupCountModel("john", "john", null, null, 5L, 7L),
@@ -6505,7 +6513,7 @@ public class TaskMcpToolTest {
                                                                                            new TaskGroupCountDto("To Do", "To Do", null, null, 1L),
                                                                                            new TaskGroupCountDto("Done", "Done", null, null, 2L)),
                                                                                    Collections.emptyList());
-    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "status", null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "status", null, null, null, null, null, null);
 
     assertEquals(Long.valueOf(3L), result.getPersonalCount());
     assertEquals("To Do", result.getGroups().get(0).getKey());
@@ -6518,7 +6526,7 @@ public class TaskMcpToolTest {
     }
     when(taskService.countTasksByGroup(any(), eq(TaskGrouping.STATUS))).thenReturn(many, Collections.emptyList());
     when(taskService.countTasks(any())).thenReturn(204);
-    TaskCollectionModel capped = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "status", null, null, null, null);
+    TaskCollectionModel capped = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "status", null, null, null, null, null, null);
 
     assertEquals(TaskMcpTool.MAX_PROJECT_COUNTS, capped.getGroups().size());
     assertEquals(Integer.valueOf(102), capped.getGroupCount());
@@ -6552,7 +6560,7 @@ public class TaskMcpToolTest {
                                                                                           new TaskGroupCountDto("9", "alpha", 8L, "Alpha", 3L)),
                                                                                   List.of(new TaskGroupCountDto("5", "urgent", 8L, "Alpha", 6L)));
 
-    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "label", null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "label", null, null, null, null, null, null);
 
     assertEquals(List.of(new TaskGroupCountModel(null, "no label", null, null, 6L, 9L),
                          new TaskGroupCountModel("5", "urgent", 8L, "Alpha", 4L, 6L),
@@ -6579,7 +6587,7 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> counted = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.countTasks(counted.capture())).thenReturn(20, 3, 5, 4, 4, 2, 2, 6, 8, 5, 9);
 
-    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "due_period", null, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "due_period", null, null, null, null, null, null);
 
     assertEquals(List.of(new TaskGroupCountModel("overdue", "due before today", null, null, 3L, 5L),
                          new TaskGroupCountModel("this_week", "due this week", null, null, 4L, 4L),
@@ -6661,11 +6669,11 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> boards = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.countTasksByProject(boards.capture())).thenReturn(List.of(new ProjectTaskCountDto(1L, "One", 4L)));
 
-    TaskCollectionModel all = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, true, null, null, null);
-    tool.listTasks(5L, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null);
+    TaskCollectionModel all = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, true, null, null, null, null, null);
+    tool.listTasks(5L, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null, null);
     // grouped on one board: its counts reach that board only, so no total of the managed boards
-    TaskCollectionModel oneBoard = tool.listTasks(5L, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, true, null, null, null);
-    tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null, null);
+    TaskCollectionModel oneBoard = tool.listTasks(5L, true, false, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, true, null, null, null, null, null);
+    tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null, null);
 
     assertNameQuery(managed.getValue(), null);
     assertTrue(narrowedToManagedBoards(counted.getAllValues().get(0)));
@@ -6690,7 +6698,7 @@ public class TaskMcpToolTest {
     assertNull(oneBoard.getIdleProjectCount());
     assertNull(oneBoard.getOverdueCount());
     assertNull(oneBoard.getOverdueProjectCount());
-    TaskCollectionModel byAssignee = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "assignee", true, null, null, null);
+    TaskCollectionModel byAssignee = tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "assignee", true, null, null, null, null, null);
     assertEquals(Integer.valueOf(2), byAssignee.getManagedProjectCount());
     assertNull("the overdue tasks are counted board by board only", byAssignee.getOverdueCount());
     assertTrue(byAssignee.getSummary(), byAssignee.getSummary().startsWith("4 open tasks on the 2 boards the user manages"));
@@ -6779,47 +6787,47 @@ public class TaskMcpToolTest {
   public void groupedSummaryNamesTheFiltersApplied() { // NOSONAR
     assertEquals("260 overdue open tasks in 29 of 86 boards",
                  TaskMcpTool.getGroupedSummary(grouped(260, 29, 86, 0, 0),
-                                               new TaskMcpTool.ListingFilters(true, false, false, null, null, null, null, null, null, null, null, false, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(true, false, false, null, null, null, null, null, null, null, null, false, false, false, false, null, null)));
     assertEquals("41 open and completed tasks in 12 boards",
                  TaskMcpTool.getGroupedSummary(grouped(41, 12, 86, 0, 0),
-                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false, null, null)));
     assertEquals("41 open tasks in 12 of 86 boards the user manages",
                  TaskMcpTool.getGroupedSummary(grouped(41, 12, 86, 0, 0),
-                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, null, true, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, null, true, false, false, false, null, null)));
     TaskCollectionModel managed = grouped(1630, 86, 86, 0, 0);
     managed.setManagedProjectCount(105);
     assertEquals("1630 open tasks in 86 of the 105 boards the user manages; 19 have no open task",
                  TaskMcpTool.getGroupedSummary(managed,
-                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, null, true, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, null, true, false, false, false, null, null)));
     TaskCollectionModel overdueManaged = grouped(264, 30, 104, 0, 0);
     overdueManaged.setManagedProjectCount(105);
     assertEquals("264 overdue open tasks in 30 of the 105 boards the user manages; 1 has no open task",
                  TaskMcpTool.getGroupedSummary(overdueManaged,
-                                               new TaskMcpTool.ListingFilters(true, false, false, null, null, null, null, null, null, null, null, true, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(true, false, false, null, null, null, null, null, null, null, null, true, false, false, false, null, null)));
     TaskCollectionModel noneIdle = grouped(41, 12, 12, 0, 0);
     noneIdle.setManagedProjectCount(12);
     assertEquals("no « 0 have no open task » when every board the user manages holds open tasks",
                  "41 open tasks in 12 of the 12 boards the user manages",
                  TaskMcpTool.getGroupedSummary(noneIdle,
-                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, null, true, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, null, true, false, false, false, null, null)));
     TaskCollectionModel everyManaged = grouped(5, 1, 1, 0, 0);
     everyManaged.setManagedProjectCount(1);
     assertEquals("5 open and completed tasks in 1 of the 1 board the user manages",
                  TaskMcpTool.getGroupedSummary(everyManaged,
-                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, true, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, true, false, false, false, null, null)));
     TaskCollectionModel completedManaged = grouped(12, 3, 86, 0, 0);
     completedManaged.setManagedProjectCount(105);
     assertEquals("the boards with no open task are named only beside open tasks",
                  "12 tasks completed since 2026-11-01 in 3 of the 105 boards the user manages",
                  TaskMcpTool.getGroupedSummary(completedManaged,
-                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, "2026-11-01", true, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, "2026-11-01", true, false, false, false, null, null)));
     assertEquals("the managed boards are named only with managed_only",
                  "5 open and completed tasks in 1 board",
                  TaskMcpTool.getGroupedSummary(everyManaged,
-                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false, null, null)));
     assertEquals("1 open or completed task in 1 board",
                  TaskMcpTool.getGroupedSummary(grouped(1, 1, 5, 0, 0),
-                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false, null, null)));
     assertEquals("7 open tasks of priority high whose title contains \"Report\" assigned to john in status 4 due from 2026-11-01 to 2026-11-30"
         + " changed since 2026-11-02 in 3 of 9 boards",
                  TaskMcpTool.getGroupedSummary(grouped(7, 3, 9, 0, 0),
@@ -6833,19 +6841,19 @@ public class TaskMcpToolTest {
                                                                               4L,
                                                                               " Report ",
                                                                               "2026-11-02",
-                                                                              null, false, false, false, false)));
+                                                                              null, false, false, false, false, null, null)));
     assertEquals("2 open tasks with no priority with no due date in 1 of 1 board",
                  TaskMcpTool.getGroupedSummary(grouped(2, 1, 1, 0, 0),
-                                               new TaskMcpTool.ListingFilters(false, true, true, null, null, Priority.NONE, null, null, null, null, null, false, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, true, true, null, null, Priority.NONE, null, null, null, null, null, false, false, false, false, null, null)));
     assertEquals("3 tasks due until 2026-11-30 completed since 2026-11-01 in 2 boards",
                  TaskMcpTool.getGroupedSummary(grouped(3, 2, 9, 0, 0),
-                                               new TaskMcpTool.ListingFilters(false, true, false, null, "2026-11-30", null, null, null, null, null, "2026-11-01", false, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, true, false, null, "2026-11-30", null, null, null, null, null, "2026-11-01", false, false, false, false, null, null)));
     assertEquals("3 overdue open tasks, all personal, on no board",
                  TaskMcpTool.getGroupedSummary(grouped(3, 0, 4, 3, 0),
-                                               new TaskMcpTool.ListingFilters(true, false, false, null, null, null, null, null, null, null, null, false, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(true, false, false, null, null, null, null, null, null, null, null, false, false, false, false, null, null)));
     assertEquals("150 open and completed tasks in 101 boards; the 100 boards with the most are listed",
                  TaskMcpTool.getGroupedSummary(grouped(150, 101, 120, 0, 1),
-                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false, null, null)));
   }
 
   /**
@@ -6860,7 +6868,7 @@ public class TaskMcpToolTest {
     collection.setGroupBy("assignee");
     collection.setGroups(List.of(new TaskGroupCountModel("ann", "ann", null, null, 13L, 9L)));
     collection.setGroupCount(1);
-    TaskMcpTool.ListingFilters managed = new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, true, false, false, false);
+    TaskMcpTool.ListingFilters managed = new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, true, false, false, false, null, null);
 
     collection.setManagedProjectCount(105);
     assertEquals("13 open and completed tasks on the 105 boards the user manages, by assignee: ann 13", TaskMcpTool.getGroupsSummary(collection, managed));
@@ -6905,7 +6913,7 @@ public class TaskMcpToolTest {
     when(projectService.countProjects(any(ProjectQuery.class))).thenReturn(managedBoards.size());
     when(projectService.findProjects(any(ProjectQuery.class), eq(0), eq(managedBoards.size()))).thenReturn(managedBoards);
 
-    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, 1, null, null, null, null, null, null, null, null, null, null, null, "project", true, null, null, null);
+    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, 1, null, null, null, null, null, null, null, null, null, null, null, "project", true, null, null, null, null, null);
 
     assertEquals(Integer.valueOf(1), result.getProjectsNotListed());
     long listedOverdue = result.getProjects().stream().mapToLong(ProjectTaskCountModel::getOverdueCount).sum();
@@ -6926,7 +6934,7 @@ public class TaskMcpToolTest {
    */
   @Test
   public void groupedSummaryOnManagedBoardsEndsWithTheirOverdueTasks() {
-    TaskMcpTool.ListingFilters open = new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, null, true, false, false, false);
+    TaskMcpTool.ListingFilters open = new TaskMcpTool.ListingFilters(false, true, false, null, null, null, null, null, null, null, null, true, false, false, false, null, null);
     TaskCollectionModel managed = grouped(1630, 86, 86, 0, 0);
     managed.setManagedProjectCount(105);
     managed.setOverdueCount(264L);
@@ -6944,17 +6952,17 @@ public class TaskMcpToolTest {
     assertEquals("the overdue tasks of every managed board are not stated beside a narrowed count",
                  "12 open tasks of priority high in 5 of the 105 boards the user manages; 19 have no open task",
                  TaskMcpTool.getGroupedSummary(narrowed(),
-                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, Priority.HIGH, null, null, null, null, null, true, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, true, false, null, null, Priority.HIGH, null, null, null, null, null, true, false, false, false, null, null)));
     assertEquals("40 open tasks with no due date in 5 of the 105 boards the user manages; 19 have no open task",
                  TaskMcpTool.getGroupedSummary(withCount(narrowed(), 40),
-                                               new TaskMcpTool.ListingFilters(false, true, true, null, null, null, null, null, null, null, null, true, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, true, true, null, null, null, null, null, null, null, null, true, false, false, false, null, null)));
     TaskCollectionModel overdueCall = grouped(264, 30, 86, 0, 0);
     overdueCall.setManagedProjectCount(105);
     overdueCall.setOverdueCount(264L);
     overdueCall.setOverdueProjectCount(30);
     assertEquals("264 overdue open tasks in 30 of the 105 boards the user manages; 19 have no open task",
                  TaskMcpTool.getGroupedSummary(overdueCall,
-                                               new TaskMcpTool.ListingFilters(true, false, false, null, null, null, null, null, null, null, null, true, false, false, false)));
+                                               new TaskMcpTool.ListingFilters(true, false, false, null, null, null, null, null, null, null, null, true, false, false, false, null, null)));
   }
 
   /**
@@ -7095,6 +7103,239 @@ public class TaskMcpToolTest {
     return false;
   }
 
+  /**
+   * not_moved_for_working_days selects the open tasks created before the
+   * first of the latest working days, in the user's time zone, with no status
+   * or project change since: on Thursday 8 October in Paris, 5 working days
+   * start on Friday 2 October. Each item tells when it entered its column, the
+   * longest there first, and a task with no known date before them. Mutants:
+   * calendar days counted; the server's zone; the condition dropped; the order
+   * reversed; the date not set.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listTasksNotMovedForWorkingDaysTellsSinceWhen() throws Exception { // NOSONAR
+    TaskDto recent = mockTaskWithProject(21L, new Date());
+    TaskDto oldest = mockTaskWithProject(22L, new Date());
+    TaskDto undated = mockTaskWithProject(23L, null);
+    Date since = Date.from(Instant.parse("2026-10-01T22:00:00Z"));
+    ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
+    when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(100))).thenReturn(List.of(recent, oldest, undated));
+    when(taskService.countTasks(any())).thenReturn(3);
+    when(taskService.getStatusEntryDates(List.of(recent, oldest, undated), since))
+        .thenReturn(Map.of(21L, Date.from(Instant.parse("2026-09-30T08:00:00Z")),
+                           22L, Date.from(Instant.parse("2026-09-01T08:00:00Z"))));
+
+    TaskCollectionModel result = runWithInstantDates(() -> tool.listTasks(null, false, false, null, null, 100, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 5, null));
+
+    List<Condition> conditions = conjunction(query.getValue());
+    assertTrue(selectsOpenTasksOnly(query.getValue()));
+    assertTrue(conditions.stream()
+                         .anyMatch(c -> isSingle(c,
+                                                 SingleCondition.NOT_LOGGED_SINCE,
+                                                 "logs",
+                                                 new LoggedSince(List.of("edit_status", "edit_project", "remove_project"), since))));
+    assertTrue(conditions.stream()
+                         .anyMatch(c -> c instanceof AggregateCondition created
+                                        && AggregateCondition.OR.equals(created.getType())
+                                        && created.getConditions()
+                                                  .stream()
+                                                  .anyMatch(m -> isSingle(m, SingleCondition.LT, "createdTime", since))));
+    List<TaskListItemModel> items = result.getTasks().stream().map(TaskListItemModel.class::cast).toList();
+    assertEquals(List.of(23L, 22L, 21L), items.stream().map(TaskListItemModel::getId).toList());
+    assertNull(items.get(0).getInStatusSince());
+    assertEquals("2026-09-01T08:00:00Z", items.get(1).getInStatusSince());
+    assertEquals("2026-09-30T08:00:00Z", items.get(2).getInStatusSince());
+  }
+
+  /**
+   * With overdue_only, the most overdue stay first; without
+   * not_moved_for_working_days, no date is read nor set. Mutants: the overdue
+   * order lost; the dates read on every listing.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void theEntryDatesNeitherReorderOverdueTasksNorReachOtherListings() throws Exception { // NOSONAR
+    TaskDto first = mockTaskWithProject(21L, new Date());
+    TaskDto second = mockTaskWithProject(22L, new Date());
+    when(taskService.findTasks(any(TaskQuery.class), eq(0), eq(10))).thenReturn(List.of(first, second));
+    when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(first, second));
+    when(taskService.getStatusEntryDates(any(), any())).thenReturn(Map.of(21L, new Date(2000L), 22L, new Date(1000L)));
+
+    TaskCollectionModel overdue = runWithInstantDates(() -> tool.listTasks(null, false, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 5, null));
+    TaskCollectionModel plain = runWithInstantDates(() -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+
+    assertEquals(List.of(21L, 22L), overdue.getTasks().stream().map(t -> ((TaskListItemModel) t).getId()).toList());
+    assertNotNull(((TaskListItemModel) overdue.getTasks().get(0)).getInStatusSince());
+    assertNull(((TaskListItemModel) plain.getTasks().get(0)).getInStatusSince());
+    verify(taskService, times(1)).getStatusEntryDates(any(), any());
+  }
+
+  /**
+   * not_moved_for_working_days takes 1 to 260 days and lists open tasks:
+   * anything else, completed_only or completed_since is refused before a task
+   * is read. Mutants: each bound moved by one or dropped; each pair accepted.
+   */
+  @Test
+  public void notMovedForWorkingDaysRefusesWhatItCannotList() {
+    assertThrows(IllegalArgumentException.class, () -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, null));
+    assertThrows(IllegalArgumentException.class, () -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 261, null));
+    assertThrows(IllegalArgumentException.class, () -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, 5, null));
+    assertThrows(IllegalArgumentException.class, () -> tool.listTasks(null, false, false, null, null, null, null, null, "2026-10-01", null, null, null, null, null, null, null, null, null, null, null, null, null, 5, null));
+    verify(taskService, never()).findLastUpdatedTasks(any(), anyInt(), anyInt());
+    assertDoesNotThrowListing(1);
+    assertDoesNotThrowListing(260);
+  }
+
+  /**
+   * @param days a number of working days the listing takes
+   */
+  @SneakyThrows
+  private void assertDoesNotThrowListing(int days) {
+    assertNotNull(tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, days, null));
+  }
+
+  /**
+   * status_name lists the tasks of the project's column of that name: its
+   * stored name, its label in the user's language (English here) or in another
+   * language of the platform, a renamed column's own name; the exact name, not
+   * a longer one; and every column that shares it. Mutants: the stored name or
+   * a label not compared; the other languages not read; a part of the name
+   * accepted; the first match only.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void listTasksOfAColumnGivenByItsName() throws Exception { // NOSONAR
+    ProjectDto project = mockProjectWithColumns();
+    StatusDto toDo = boardStatus(1L, "ToDo", project);
+    StatusDto inProgress = boardStatus(2L, "InProgress", project);
+    StatusDto close = boardStatus(3L, "In Progress (client)", project);
+    StatusDto renamed = boardStatus(4L, "Validation régie", project);
+    when(statusService.getStatuses(PROJECT_ID)).thenReturn(List.of(toDo, inProgress, close, renamed));
+
+    assertEquals(List.of(2L), listedStatusIds("InProgress"));
+    assertEquals(List.of(2L), listedStatusIds(" in progress "));
+    verify(localeConfigService, never()).getLocalConfigs();
+    assertEquals("the French label, for a user whose language is English", List.of(2L), listedStatusIds("En cours"));
+    assertEquals(List.of(3L), listedStatusIds("In Progress (client)"));
+    assertEquals(List.of(4L), listedStatusIds("validation regie"));
+
+    StatusDto requestInProgress = boardStatus(5L, "RequestInProgress", project);
+    when(statusService.getStatuses(PROJECT_ID)).thenReturn(List.of(inProgress, requestInProgress));
+    assertEquals(List.of(2L, 5L), listedStatusIds("In Progress"));
+    assertEquals("the stored name, which no label equals", List.of(5L), listedStatusIds("RequestInProgress"));
+  }
+
+  /**
+   * A column the project doesn't have lists no task and says so, naming the
+   * project's columns as the board shows them, so a misspelt name is seen; no
+   * task is read, never the whole project's. Mutants: the summary dropped; the
+   * listing run without the column.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aColumnTheProjectDoesNotHaveIsSaid() throws Exception { // NOSONAR
+    ProjectDto project = mockProjectWithColumns();
+    StatusDto toDo = boardStatus(1L, "ToDo", project);
+    StatusDto inProgress = boardStatus(2L, "InProgress", project);
+    when(statusService.getStatuses(PROJECT_ID)).thenReturn(List.of(toDo, inProgress));
+
+    TaskCollectionModel result = tool.listTasks(PROJECT_ID, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "In Progres");
+
+    assertEquals(0L, result.getCount());
+    assertTrue(result.getTasks().isEmpty());
+    assertFalse(result.isHasMore());
+    assertEquals("No column of the project \"" + PROJECT_NAME + "\" is named \"In Progres\", so no task is listed: "
+        + "its columns are \"To Do\", \"In Progress\".", result.getSummary());
+    verify(taskService, never()).findLastUpdatedTasks(any(), anyInt(), anyInt());
+  }
+
+  /**
+   * status_name is refused beside status_id, and without a project. Mutants:
+   * each accepted.
+   */
+  @Test
+  public void aColumnNameNeedsItsProjectAndNoId() {
+    assertThrows(IllegalArgumentException.class, () -> tool.listTasks(PROJECT_ID, false, false, null, null, null, null, null, null, null, 2L, null, null, null, null, null, null, null, null, null, null, null, null, "In Progress"));
+    assertThrows(IllegalArgumentException.class, () -> tool.listTasks(null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "In Progress"));
+    assertThrows(IllegalArgumentException.class, () -> tool.listTasks(0L, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "In Progress"));
+  }
+
+  /**
+   * A grouped summary names both filters and counts open tasks. Mutants: a
+   * filter left out; « open » lost; the singular lost.
+   */
+  @Test
+  public void groupedSummaryNamesTheColumnAndTheWorkingDays() {
+    assertEquals("3 open tasks in column \"In Progress\" not moved for 5 working days in 1 of 9 boards",
+                 TaskMcpTool.getGroupedSummary(grouped(3, 1, 9, 0, 0),
+                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false, 5, " In Progress ")));
+    assertTrue(TaskMcpTool.getGroupedSummary(grouped(3, 1, 9, 0, 0),
+                                             new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, false, false, 1, null))
+                          .contains("not moved for 1 working day in"));
+  }
+
+  /**
+   * @param statusName a column name
+   * @return the ids of the columns the listing selects for it
+   * @throws Exception never
+   */
+  @SuppressWarnings("unchecked")
+  private List<Long> listedStatusIds(String statusName) throws Exception {
+    // a name that matches no column runs no query: an earlier one must not answer for it
+    clearInvocations(taskService);
+    ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
+    tool.listTasks(PROJECT_ID, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, statusName);
+    verify(taskService, atLeastOnce()).findLastUpdatedTasks(query.capture(), anyInt(), anyInt());
+    return conjunction(query.getValue()).stream()
+                                        .filter(c -> c instanceof SingleCondition<?> single && "status.id".equals(single.getField()))
+                                        .map(c -> ((SingleCondition<List<Long>>) c).getValue())
+                                        .findFirst()
+                                        .orElseThrow();
+  }
+
+  /**
+   * @return a project the user can view, on a platform in English and French
+   *         whose default columns have a label in each
+   * @throws Exception never
+   */
+  private ProjectDto mockProjectWithColumns() throws Exception {
+    ProjectDto project = mock(ProjectDto.class);
+    lenient().when(project.getName()).thenReturn(PROJECT_NAME);
+    when(projectService.getProject(PROJECT_ID)).thenReturn(project);
+    when(project.canView(currentIdentity)).thenReturn(true);
+    lenient().when(resourceBundleService.getResourceBundle(anyString(), eq(Locale.ENGLISH)))
+             .thenReturn(columnLabels("To Do", "In Progress"));
+    lenient().when(resourceBundleService.getResourceBundle(anyString(), eq(Locale.FRENCH)))
+             .thenReturn(columnLabels("À faire", "En cours"));
+    LocaleConfig english = mock(LocaleConfig.class);
+    lenient().when(english.getLocale()).thenReturn(Locale.ENGLISH);
+    LocaleConfig french = mock(LocaleConfig.class);
+    lenient().when(french.getLocale()).thenReturn(Locale.FRENCH);
+    lenient().when(localeConfigService.getLocalConfigs()).thenReturn(List.of(english, french));
+    return project;
+  }
+
+  /**
+   * @param toDo the label of the first default column
+   * @param inProgress the label of the second one, and of the column of the
+   *          requests being handled
+   * @return the bundle holding them
+   */
+  private static ResourceBundle columnLabels(String toDo, String inProgress) {
+    return new ListResourceBundle() {
+      @Override
+      protected Object[][] getContents() {
+        return new Object[][] { { "tasks.status.ToDo", toDo }, { "tasks.status.InProgress", inProgress },
+            { "tasks.status.RequestInProgress", inProgress } };
+      }
+    };
+  }
+
   private class TestableTaskMcpTool extends TaskMcpTool {
 
     TestableTaskMcpTool() {
@@ -7109,7 +7350,8 @@ public class TaskMcpToolTest {
             userAcl,
             permanentLinkService,
             favoriteService,
-            spaceScopeResolver);
+            spaceScopeResolver,
+            localeConfigService);
     }
 
     @Override
@@ -7285,8 +7527,8 @@ public class TaskMcpToolTest {
     ArgumentCaptor<TaskQuery> query = ArgumentCaptor.forClass(TaskQuery.class);
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(10))).thenReturn(Collections.emptyList());
 
-    tool.listTasks(null, null, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null);
-    tool.listTasks(null, null, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null);
+    tool.listTasks(null, null, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null);
+    tool.listTasks(null, null, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null);
 
     assertTrue(selectsCompletedTasksOnly(query.getAllValues().get(0)));
     assertFalse(selectsOpenTasksOnly(query.getAllValues().get(0)));
@@ -7315,7 +7557,7 @@ public class TaskMcpToolTest {
                                                                                 new ProjectTaskCountDto(8L, "Alpha", 3L)),
                                                                         Collections.emptyList());
 
-    TaskCollectionModel result = tool.listTasks(null, null, false, null, null, 1, null, null, null, null, null, null, null, null, null, true, null, null, null, true, null, null);
+    TaskCollectionModel result = tool.listTasks(null, null, false, null, null, 1, null, null, null, null, null, null, null, null, null, true, null, null, null, true, null, null, null, null);
 
     assertSame(listed.getValue(), counted.getAllValues().get(0));
     assertTrue(selectsCompletedTasksOnly(counted.getAllValues().get(0)));
@@ -7341,19 +7583,19 @@ public class TaskMcpToolTest {
   public void completedOnlyIsRefusedWithOverdueOnlyOrHiddenCompletedTasks() throws Exception { // NOSONAR
     IllegalArgumentException overdue =
                                       assertThrows(IllegalArgumentException.class,
-                                                   () -> tool.listTasks(null, null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null));
+                                                   () -> tool.listTasks(null, null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null));
     assertTrue(overdue.getMessage(), overdue.getMessage().contains("overdue_only") && overdue.getMessage().contains("completed_only"));
     IllegalArgumentException hidden =
                                      assertThrows(IllegalArgumentException.class,
-                                                  () -> tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null));
+                                                  () -> tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, null));
     assertTrue(hidden.getMessage(), hidden.getMessage().contains("hide_completed_tasks") && hidden.getMessage().contains("completed_only"));
     verify(taskService, never()).findLastUpdatedTasks(any(), anyInt(), anyInt());
     verify(taskService, never()).findTasks(any(), anyInt(), anyInt());
 
     when(taskService.findLastUpdatedTasks(any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
-    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null);
+    tool.listTasks(null, true, false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null);
     verify(taskService).findLastUpdatedTasks(any(), anyInt(), anyInt());
-    runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, null, null, null, null, "2026-11-01", null, null, null, null, null, null, null, null, null, null, true, null, null));
+    runWithDateFormatMockResult(() -> tool.listTasks(null, true, false, null, null, null, null, null, "2026-11-01", null, null, null, null, null, null, null, null, null, null, true, null, null, null, null));
     verify(taskService, times(2)).findLastUpdatedTasks(any(), anyInt(), anyInt());
   }
 
@@ -7368,17 +7610,17 @@ public class TaskMcpToolTest {
   public void groupedSummaryOfCompletedOnlySaysCompleted() { // NOSONAR
     assertEquals("14 completed tasks in 2 boards",
                  TaskMcpTool.getGroupedSummary(grouped(14, 2, 86, 0, 0),
-                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, true, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, true, false, false, null, null)));
     assertEquals("14 tasks completed since 2026-11-01 in 2 boards",
                  TaskMcpTool.getGroupedSummary(grouped(14, 2, 86, 0, 0),
-                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, "2026-11-01", false, true, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, "2026-11-01", false, true, false, false, null, null)));
     TaskCollectionModel managed = grouped(14, 2, 86, 0, 0);
     managed.setManagedProjectCount(105);
     managed.setOverdueCount(264L);
     managed.setOverdueProjectCount(30);
     assertEquals("14 completed tasks in 2 of the 105 boards the user manages",
                  TaskMcpTool.getGroupedSummary(managed,
-                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, true, true, false, false)));
+                                               new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, true, true, false, false, null, null)));
   }
 
   /**
@@ -7399,8 +7641,8 @@ public class TaskMcpToolTest {
     when(taskService.findLastUpdatedTasks(query.capture(), eq(0), eq(100))).thenReturn(Collections.emptyList());
     when(taskService.countTasks(any())).thenReturn(32);
 
-    TaskCollectionModel result = tool.listTasks(152L, null, false, null, null, 100, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null);
-    tool.listTasks(152L, null, false, null, null, 100, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
+    TaskCollectionModel result = tool.listTasks(152L, null, false, null, null, 100, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null);
+    tool.listTasks(152L, null, false, null, null, 100, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, null, null);
 
     assertEquals(32, result.getCount());
     List<PredicateCondition<?>> unassigned = predicates(query.getAllValues().get(0));
@@ -7428,13 +7670,13 @@ public class TaskMcpToolTest {
   public void unassignedOnlyIsRefusedWithAnAssignee() throws Exception { // NOSONAR
     IllegalArgumentException refused =
                                      assertThrows(IllegalArgumentException.class,
-                                                  () -> tool.listTasks(null, null, false, null, null, null, null, null, null, "john", null, null, null, null, null, null, null, null, null, null, true, null));
+                                                  () -> tool.listTasks(null, null, false, null, null, null, null, null, null, "john", null, null, null, null, null, null, null, null, null, null, true, null, null, null));
     assertTrue(refused.getMessage(), refused.getMessage().contains("assignee") && refused.getMessage().contains("unassigned_only"));
     verify(taskService, never()).findLastUpdatedTasks(any(), anyInt(), anyInt());
 
     when(taskService.findLastUpdatedTasks(any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
-    tool.listTasks(null, null, false, null, null, null, null, null, null, " ", null, null, null, null, null, null, null, null, null, null, true, null);
-    tool.listTasks(null, null, false, null, null, null, null, null, null, "john", null, null, null, null, null, null, null, null, null, null, false, null);
+    tool.listTasks(null, null, false, null, null, null, null, null, null, " ", null, null, null, null, null, null, null, null, null, null, true, null, null, null);
+    tool.listTasks(null, null, false, null, null, null, null, null, null, "john", null, null, null, null, null, null, null, null, null, null, false, null, null, null);
     verify(taskService, times(2)).findLastUpdatedTasks(any(), anyInt(), anyInt());
   }
 
@@ -7447,7 +7689,7 @@ public class TaskMcpToolTest {
    */
   @Test
   public void groupedSummaryOfUnassignedOnlySaysWithNoAssignee() {
-    TaskMcpTool.ListingFilters unassigned = new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, true, false);
+    TaskMcpTool.ListingFilters unassigned = new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, false, false, true, false, null, null);
     TaskCollectionModel byProject = new TaskCollectionModel();
     byProject.setCount(32);
     byProject.setProjectCount(1);
@@ -7462,7 +7704,7 @@ public class TaskMcpToolTest {
     byStatus.setGroups(List.of(new TaskGroupCountModel("Done", "Done", null, null, 8L, 0L)));
     assertEquals("32 open and completed tasks with no assignee, by status: Done 8", TaskMcpTool.getGroupsSummary(byStatus, unassigned));
 
-    TaskMcpTool.ListingFilters managedUnassigned = new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, true, false, true, false);
+    TaskMcpTool.ListingFilters managedUnassigned = new TaskMcpTool.ListingFilters(false, false, false, null, null, null, null, null, null, null, null, true, false, true, false, null, null);
     TaskCollectionModel managed = new TaskCollectionModel();
     managed.setCount(5);
     managed.setProjectCount(2);
@@ -7492,8 +7734,8 @@ public class TaskMcpToolTest {
     when(taskService.countTasksByGroup(grouped.capture(), eq(TaskGrouping.ASSIGNEE))).thenReturn(List.of(new TaskGroupCountDto("john", "John", null, null, 5L),
                                                                                                          new TaskGroupCountDto(null, null, null, null, 2L)));
 
-    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, 1, null, null, null, null, null, null, null, null, null, null, null, "assignee", null, null, null, true);
-    tool.listTasks(null, true, false, null, null, 1, null, null, null, null, null, null, null, null, null, null, null, "assignee", null, null, null, false);
+    TaskCollectionModel result = tool.listTasks(null, true, false, null, null, 1, null, null, null, null, null, null, null, null, null, null, null, "assignee", null, null, null, true, null, null);
+    tool.listTasks(null, true, false, null, null, 1, null, null, null, null, null, null, null, null, null, null, null, "assignee", null, null, null, false, null, null);
 
     assertTrue(selectsOnBoardsOnly(listed.getAllValues().get(0)));
     assertSame(listed.getAllValues().get(0), grouped.getAllValues().get(0));
