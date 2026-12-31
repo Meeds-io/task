@@ -1035,6 +1035,8 @@ public class TaskServiceImpl implements TaskService {
     /**
      * Asks the registered plugins which of some tasks keep their creator's
      * access. A plugin that fails keeps none, so a failure never opens a task.
+     * A database failure in a plugin may still mark the transaction it is called
+     * in, if any, to be rolled back.
      *
      * @param taskIds the ids of the tasks
      * @return the ids at least one plugin keeps, in the order given

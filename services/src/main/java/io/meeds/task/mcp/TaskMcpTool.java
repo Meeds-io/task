@@ -1499,9 +1499,9 @@ public class TaskMcpTool implements McpToolPlugin {
    * its project, the platform administrators, and its creator while a member
    * of its project's space) or having created it, from outside that space,
    * when the task keeps its creator's access, as a process request does for
-   * its requester. That is narrower than the right to see the task. Every user the text mentions is notified, so
-   * in a call limited to a space each one must be a member or a super manager
-   * of that space.
+   * its requester. That is narrower than the right to see the task. Every user
+   * the text mentions is notified, so in a call limited to a space each one
+   * must be a member or a super manager of that space.
    *
    * @param taskId the task
    * @param text the comment, which may mention users

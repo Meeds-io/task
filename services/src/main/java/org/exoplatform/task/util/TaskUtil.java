@@ -816,8 +816,9 @@ public final class TaskUtil {
    * the task keeps its creator's access
    * ({@link TaskService#isCreatorAccessKept(long)}), or mentioned in it while a
    * member of its project's space. A mention in a task with no project, or whose
-   * project belongs to no space, is enough on its own. Only that person is judged, whoever is signed in,
-   * and the answer does not need anyone to be signed in.
+   * project belongs to no space, is enough on its own. Only that person is
+   * judged, whoever is signed in, and the answer does not need anyone to be
+   * signed in.
    *
    * @param taskService the service the task's mentions and coworkers are read from
    * @param task the task
@@ -910,8 +911,9 @@ public final class TaskUtil {
    * see it: the rule of {@link #hasViewPermission(TaskService, TaskDto, Identity)}
    * once the mention is given, so for a member of the task's space, or anyone
    * on a task with no space, it reads nothing; only someone outside the space
-   * is judged on the creator's kept access and on the edit rule. It serves a caller that has just read the
-   * mention itself, such as the notification of the comment that makes it.
+   * is judged on the creator's kept access and on the edit rule. It serves a
+   * caller that has just read the mention itself, such as the notification of
+   * the comment that makes it.
    *
    * @param taskService the service the task's coworkers are read from
    * @param task the task

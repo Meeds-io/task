@@ -1810,6 +1810,32 @@ public class TestTaskDAO extends AbstractTest {
   }
 
   /**
+   * A space named by the participators of a project alone holds its cards as
+   * one named by its managers does (EXO-97360): their creator is listed them
+   * only while a member of that space, or when they are kept. Mutants: the
+   * participators left out of the search for any space, or for the reader's
+   * spaces.
+   */
+  @Test
+  public void testListsACreatorsTasksByTheSpaceOfTheParticipators() {
+    Project board = new Project("team board", "", null, new HashSet<>(Set.of("owner")), new HashSet<>(Set.of("publisher:/spaces/team")));
+    board = daoHandler.getProjectHandler().create(board);
+    Status column = newStatusInstance("To do", 1);
+    column.setProject(board);
+    Task task = createdTask("on a board the space participates in", daoHandler.getStatusHandler().create(column));
+
+    Identity formerMember = new Identity("maker");
+    // Not a membership the board names: the space alone lets the creator in
+    Identity member = new Identity("maker", Set.of(new MembershipEntry("/spaces/team", "member")));
+
+    assertEquals(Set.of(), accessibleIds(formerMember, List.of()));
+    assertEquals(Set.of(task.getId()), accessibleIds(formerMember, List.of(task.getId())));
+    assertEquals(Set.of(task.getId()), accessibleIds(member, List.of()));
+    assertEquals(List.of(task.getId()), tDAO.findCreatedTaskIdsOutsideSpaces(formerMember, 10));
+    assertEquals(List.of(), tDAO.findCreatedTaskIdsOutsideSpaces(member, 10));
+  }
+
+  /**
    * Lists the ids of the projects a reader collaborates on.
    *
    * @param reader the reader
