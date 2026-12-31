@@ -170,6 +170,10 @@ public class TaskMcpToolTest {
 
   private static final long       PROJECT_ID   = 45L;
 
+  private static final String     COLUMNS_NOT_EDITABLE =
+                                                        "The columns of the task project with identifier '45' can't be changed by the user 'root': "
+                                                            + "the right to edit the project, and its parent project for a sub-project, is needed";
+
   private static final long       TASK_ID      = 12L;
   private static final long       TARGET_PROJECT_ID = 46L;
 
@@ -1566,17 +1570,93 @@ public class TaskMcpToolTest {
 
   @Test
   public void createProjectStatusShouldDelegateToStatusService() throws Exception {// NOSONAR
-    ProjectDto project = mock(ProjectDto.class);
     StatusDto status = mock(StatusDto.class);
-    when(projectService.getProject(PROJECT_ID)).thenReturn(project);
-    when(project.canEdit(currentIdentity)).thenReturn(true);
-    when(statusService.createStatus(project, "Review")).thenReturn(status);
+    when(statusService.createStatus(PROJECT_ID, "Review", currentIdentity)).thenReturn(status);
     when(status.getId()).thenReturn(9L);
     when(status.getName()).thenReturn("Review");
     when(status.getRank()).thenReturn(4);
     ProjectStatus result = tool.createProjectStatus(PROJECT_ID, "Review");
     assertEquals(9L, result.getId());
     assertEquals("Review", result.getName());
+  }
+
+  @Test
+  public void createProjectStatusShouldNameTheProjectItCannotEditOrFind() throws Exception {// NOSONAR
+    doThrow(new IllegalAccessException("refused")).when(statusService).createStatus(PROJECT_ID, "Review", currentIdentity);
+    IllegalAccessException refused = assertThrows(IllegalAccessException.class,
+                                                  () -> tool.createProjectStatus(PROJECT_ID, "Review"));
+    assertEquals(COLUMNS_NOT_EDITABLE, refused.getMessage());
+
+    doThrow(new ObjectNotFoundException("missing")).when(statusService).createStatus(PROJECT_ID, "Review", currentIdentity);
+    ObjectNotFoundException missing = assertThrows(ObjectNotFoundException.class,
+                                                   () -> tool.createProjectStatus(PROJECT_ID, "Review"));
+    assertEquals("Task project with identifier '45' is not found", missing.getMessage());
+  }
+
+  @Test
+  public void renameProjectStatusShouldDelegateToStatusService() throws Exception {// NOSONAR
+    StatusDto status = mockStatusOfProject(20L);
+    StatusDto renamed = mock(StatusDto.class);
+    when(statusService.getStatus(20L, currentIdentity)).thenReturn(status);
+    when(statusService.updateStatus(20L, "Closed", currentIdentity)).thenReturn(renamed);
+    when(renamed.getId()).thenReturn(20L);
+    when(renamed.getName()).thenReturn("Closed");
+    when(renamed.getRank()).thenReturn(1);
+    ProjectStatus result = tool.renameProjectStatus(20L, "Closed");
+    assertEquals(20L, result.getId());
+    assertEquals("Closed", result.getName());
+  }
+
+  @Test
+  public void renameProjectStatusShouldNameTheProjectItCannotEdit() throws Exception {// NOSONAR
+    StatusDto status = mockStatusOfProject(20L);
+    when(statusService.getStatus(20L, currentIdentity)).thenReturn(status);
+    doThrow(new IllegalAccessException("refused")).when(statusService).updateStatus(20L, "Closed", currentIdentity);
+    IllegalAccessException refused = assertThrows(IllegalAccessException.class, () -> tool.renameProjectStatus(20L, "Closed"));
+    assertEquals(COLUMNS_NOT_EDITABLE, refused.getMessage());
+  }
+
+  @Test
+  public void theColumnToolsStateTheRightOnTheParentProject() throws Exception {// NOSONAR
+    for (String name : List.of("create_project_status", "rename_project_status")) {
+      assertTrue(name,
+                 toolDefinition(name).getString("description")
+                                     .contains("the right to edit the project and, for a sub-project, its parent project"));
+    }
+  }
+
+  @Test
+  public void renameProjectStatusShouldRefuseAMissingStatus() throws Exception {// NOSONAR
+    doThrow(new ObjectNotFoundException("missing")).when(statusService).getStatus(20L, currentIdentity);
+    assertStatusNotFound();
+  }
+
+  @Test
+  public void renameProjectStatusShouldRefuseAStatusTheUserCannotViewAsAMissingOne() throws Exception {// NOSONAR
+    StatusDto status = mockStatusOfProject(20L);
+    lenient().when(statusService.getStatus(20L)).thenReturn(status);
+    doThrow(new ObjectNotFoundException("refused")).when(statusService).getStatus(20L, currentIdentity);
+    lenient().doThrow(new IllegalAccessException("refused"))
+             .when(statusService)
+             .updateStatus(20L, "Closed", currentIdentity);
+    assertStatusNotFound();
+  }
+
+  private void assertStatusNotFound() throws Exception {
+    ObjectNotFoundException missing = assertThrows(ObjectNotFoundException.class,
+                                                   () -> tool.renameProjectStatus(20L, "Closed"));
+    assertEquals("Status with identifier '20' is not found. Available project statuses are:%n```json%n[]%n```".formatted(),
+                 missing.getMessage());
+    verify(statusService, never()).updateStatus(anyLong(), anyString(), any());
+  }
+
+  private StatusDto mockStatusOfProject(long statusId) {
+    ProjectDto project = mock(ProjectDto.class);
+    lenient().when(project.getId()).thenReturn(PROJECT_ID);
+    StatusDto status = mock(StatusDto.class);
+    lenient().when(status.getId()).thenReturn(statusId);
+    when(status.getProject()).thenReturn(project);
+    return status;
   }
 
   @Test

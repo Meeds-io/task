@@ -174,12 +174,7 @@ public class StatusStorageImpl implements StatusStorage {
     if (status == null) {
       throw new EntityNotFoundException(statusId, Status.class);
     }
-    List<Status> peojectStatus = handler.getStatuses(status.getProject().getId());
-    for(Status st : peojectStatus){
-      if(st.getName().equals(statusName)&&st.getId()!=statusId){
-        throw new NotAllowedOperationOnEntityException(status.getId(), Status.class, "duplicate status name");
-      }
-    }
+    checkNameNotUsed(status, statusName);
     status.setName(statusName);
     return StorageUtil.statusToDTO(daoHandler.getStatusHandler().update(StorageUtil.statusToEntity(status)),projectStorage);
   }
@@ -192,15 +187,29 @@ public class StatusStorageImpl implements StatusStorage {
     if (status == null) {
       throw new EntityNotFoundException(statusDto.getId(), Status.class);
     }
-    List<Status> peojectStatus = handler.getStatuses(status.getProject().getId());
-    for(Status st : peojectStatus){
-      if(st.getName().equals(statusDto.getName())&&st.getId()!=status.getId()){
-        throw new NotAllowedOperationOnEntityException(status.getId(), Status.class, "duplicate status name");
-      }
-    }
+    checkNameNotUsed(status, statusDto.getName());
     return StorageUtil.statusToDTO(daoHandler.getStatusHandler().update(StorageUtil.statusToEntity(statusDto)),projectStorage);
   }
 
+
+  /**
+   * Refuses a name another status of the project carries, ignoring case as at
+   * creation. When the status keeps its own name, or changes its case only,
+   * another status is refused for the exact name only: a project may already
+   * hold names differing by their case.
+   */
+  private void checkNameNotUsed(StatusDto status, String name) throws NotAllowedOperationOnEntityException {
+    boolean ownName = name.equalsIgnoreCase(status.getName());
+    boolean used = daoHandler.getStatusHandler()
+                             .getStatuses(status.getProject().getId())
+                             .stream()
+                             .filter(other -> other.getId() != status.getId())
+                             .anyMatch(other -> ownName ? name.equals(other.getName())
+                                                        : name.equalsIgnoreCase(other.getName()));
+    if (used) {
+      throw new NotAllowedOperationOnEntityException(status.getId(), Status.class, "duplicate status name");
+    }
+  }
 
   private Status findAltStatus(Status st, Project project) {
     List<Status> allSt = new LinkedList<Status>(daoHandler.getStatusHandler().getStatuses(project.getId()));
