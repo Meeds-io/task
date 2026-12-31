@@ -90,13 +90,10 @@ public class TaskServiceImpl implements TaskService {
 
     private ListenerService listenerService;
 
-    private ProjectService projectService;
-
     public TaskServiceImpl(TaskStorage taskStorage, DAOHandler daoHandler, ListenerService listenerService) {
         this.taskStorage = taskStorage;
         this.daoHandler = daoHandler;
         this.listenerService = listenerService;
-        this.projectService = projectService;
     }
 
     @Override
@@ -324,13 +321,13 @@ public class TaskServiceImpl implements TaskService {
     }
 
     @Override
-    public List<TaskDto> getWatchedTasks(String user, int limit) {
-        return taskStorage.getWatchedTasks(user, limit);
+    public List<TaskDto> getWatchedTasks(Identity identity, int limit) throws Exception {
+        return findTasks(getWatchedTasksQuery(identity), 0, limit);
     }
 
     @Override
-    public Long countWatchedTasks(String user) {
-        return taskStorage.countWatchedTasks(user);
+    public Long countWatchedTasks(Identity identity) throws Exception {
+        return Long.valueOf(countTasks(getWatchedTasksQuery(identity)));
     }
 
 
@@ -341,7 +338,7 @@ public class TaskServiceImpl implements TaskService {
 
     @Override
     public Long countAssignedTasks(String user) {
-        return taskStorage.countWatchedTasks(user);
+        return taskStorage.countAssignedTasks(user);
     }
 
     @Override
@@ -484,7 +481,9 @@ public class TaskServiceImpl implements TaskService {
         List<Long> spaceProjectIds = null;
         if (space_group_id != null) {
             spaceProjectIds = new LinkedList<Long>();
-            List<ProjectDto> projects = ProjectUtil.flattenTree(ProjectUtil.getProjectTree(space_group_id, projectService,offset,limit), projectService,offset,limit);
+            ProjectService projectService = getProjectService();
+            // All the projects: offset and limit page the tasks
+            List<ProjectDto> projects = ProjectUtil.getProjectTree(space_group_id, projectService,0,-1);
             for (ProjectDto p : projects) {
                 if (p.canView(currIdentity)) {
                     spaceProjectIds.add(p.getId());
@@ -492,9 +491,11 @@ public class TaskServiceImpl implements TaskService {
             }
         }
         List<Long> allProjectIds = null;
-        if (projectId == 0) {
+        // Within a space, the views keep to its projects: the others are not read
+        if (projectId == 0 && space_group_id == null) {
             allProjectIds = new LinkedList<Long>();
-            List<ProjectDto> projects = ProjectUtil.flattenTree(ProjectUtil.getProjectTree(null, projectService,offset,limit), projectService,offset,limit);
+            ProjectService projectService = getProjectService();
+            List<ProjectDto> projects = ProjectUtil.getProjectTree(null, projectService,0,-1);
             for (ProjectDto p : projects) {
                 if (p.canView(currIdentity)) {
                     allProjectIds.add(p.getId());
@@ -507,6 +508,7 @@ public class TaskServiceImpl implements TaskService {
             order = TaskUtil.TITLE.equals(orderBy) || TaskUtil.DUEDATE.equals(orderBy) ? new OrderBy.ASC(orderBy) : new OrderBy.DESC(orderBy);
         }
 
+        boolean unknownView = false;
         TaskQuery taskQuery = new TaskQuery();
         if (advanceSearch) {
             Status status = statusId != null ? daoHandler.getStatusHandler().find(statusId) : null;
@@ -515,6 +517,9 @@ public class TaskServiceImpl implements TaskService {
             taskQuery.setKeyword(query);
             taskQuery.setCompleted(false);
         }
+
+        // The task id keeps one order from one page to the next
+        OrderBy byTask = new OrderBy.DESC("id");
 
         //Get Tasks in good order
         if(projectId == ProjectUtil.INCOMING_PROJECT_ID) {
@@ -573,7 +578,7 @@ public class TaskServiceImpl implements TaskService {
             Date[] filterDate = TaskUtil.convertDueDate(dueCategory, userTimezone);
             taskQuery.setDueDateFrom(filterDate[0]);
             taskQuery.setDueDateTo(filterDate[1]);
-            taskQuery.setOrderBy(Arrays.asList(order));
+            taskQuery.setOrderBy(Arrays.asList(order, byTask));
 
         } else if (projectId >= 0) {
             if (projectId == 0) {
@@ -599,7 +604,7 @@ public class TaskServiceImpl implements TaskService {
                     taskQuery.setProjectIds(Arrays.asList(projectId));
                 }
             }
-            taskQuery.setOrderBy(Arrays.asList(order));
+            taskQuery.setOrderBy(Arrays.asList(order, byTask));
 
         } else if (labelId != null && labelId >= 0) {
             defOrders =  Arrays.asList(TaskUtil.TITLE, TaskUtil.CREATED_TIME, TaskUtil.DUEDATE, TaskUtil.PRIORITY);
@@ -624,16 +629,27 @@ public class TaskServiceImpl implements TaskService {
                 taskQuery.setIsLabelOf(currIdentity.getUserId());
             }
 
-            if (spaceProjectIds != null) {
-                taskQuery.setProjectIds(spaceProjectIds);
-            }
-            taskQuery.setOrderBy(Arrays.asList(order));
+            restrictToOpenableTasks(taskQuery, currIdentity);
+            taskQuery.setOrderBy(Arrays.asList(order, byTask));
+        } else if (projectId == ProjectUtil.WATCHED_PROJECT_ID) {
+            restrictToOpenableTasks(taskQuery, currIdentity);
+            taskQuery.setOrderBy(order == null ? Arrays.asList(byTask) : Arrays.asList(order, byTask));
+        } else {
+            // No view has this number: it lists nothing
+            unknownView = true;
+        }
+
+        // A negative number is a view across projects: within a space, it keeps to
+        // the space's projects
+        if (spaceProjectIds != null && projectId < 0) {
+            taskQuery.setProjectIds(spaceProjectIds);
         }
 
 
         List<TaskDto> listTasks = null;
         long tasksSize = 0;
-        if ((spaceProjectIds != null  && spaceProjectIds.isEmpty()) || ( projectId == 0 && allProjectIds.isEmpty()) ||
+        if (unknownView || (spaceProjectIds != null  && spaceProjectIds.isEmpty()) || (allProjectIds != null && allProjectIds.isEmpty()) ||
+                (spaceProjectIds != null && projectId > 0 && !spaceProjectIds.contains(projectId)) ||
                 (noLblPermission && labelId != null && labelId > 0) || (noProjPermission &&  projectId > 0)) {
             listTasks = new ArrayList<>();
         } else {
@@ -829,6 +845,34 @@ public class TaskServiceImpl implements TaskService {
       } catch (EntityNotFoundException e) {
         return false;
       }
+    }
+
+    private TaskQuery getWatchedTasksQuery(Identity identity) {
+      TaskQuery taskQuery = new TaskQuery();
+      taskQuery.setWatchers(Arrays.asList(identity.getUserId()));
+      taskQuery.setCompleted(false);
+      restrictToOpenableTasks(taskQuery, identity);
+      // The task id gives the list one order
+      taskQuery.setOrderBy(Arrays.asList(new OrderBy.DESC("id")));
+      return taskQuery;
+    }
+
+    /**
+     * Keeps the tasks the user can view. A platform administrator views every
+     * task, so their query takes no condition.
+     *
+     * @param taskQuery the query to narrow
+     * @param identity the user
+     */
+    private void restrictToOpenableTasks(TaskQuery taskQuery, Identity identity) {
+      if (!UserUtil.isPlatformAdmin(identity)) {
+        taskQuery.setAccessible(identity, ProjectUtil.getProjectIdsNamingUser(getProjectService(), identity));
+      }
+    }
+
+    // Looked up, not injected: ProjectServiceImpl depends on TaskService
+    private ProjectService getProjectService() {
+      return ExoContainerContext.getService(ProjectService.class);
     }
 
     /**
