@@ -19,6 +19,7 @@
 package org.exoplatform.task.domain;
 
 import java.util.Calendar;
+import java.util.Comparator;
 import java.util.Date;
 
 import jakarta.persistence.Column;
@@ -36,7 +37,8 @@ import lombok.Data;
 @Entity(name = "TaskChangeLog")
 @Table(name = "TASK_CHANGE_LOGS")
 @NamedQuery(name = "TaskChangeLog.findChangeLogByTaskId",
-            query = "SELECT log FROM TaskChangeLog log WHERE log.task.id = :taskId ORDER BY log.createdTime DESC")
+            query = "SELECT log FROM TaskChangeLog log WHERE log.task.id = :taskId"
+                + " ORDER BY CASE WHEN log.createdTime IS NULL THEN 1 ELSE 0 END, log.createdTime DESC, log.id DESC")
 @NamedQuery(name = "TaskChangeLog.countChangeLogByTaskId",
         query = "SELECT count(log) FROM TaskChangeLog log WHERE log.task.id = :taskId")
 @NamedQuery(name = "TaskChangeLog.removeChangeLogByTaskId",
@@ -64,9 +66,13 @@ public class ChangeLog implements Comparable<ChangeLog> {
   @Column(name = "CREATED_TIME")
   private Date   createdTime = Calendar.getInstance().getTime();
 
+  /**
+   * Orders by date, an entry without one before the dated ones: it was
+   * recorded before the platform's upgrade to 7.2
+   */
   @Override
   public int compareTo(ChangeLog o) {
-    return getCreatedTime().compareTo(o.getCreatedTime());
+    return Comparator.nullsFirst(Comparator.<Date> naturalOrder()).compare(getCreatedTime(), o.getCreatedTime());
   }
 
   @Override
