@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.apache.commons.collections4.CollectionUtils;
@@ -259,12 +260,7 @@ class TaskStatusResolver {
     if (CollectionUtils.isEmpty(statuses)) {
       throw new ObjectNotFoundException(MSG_TASK_ON_NO_BOARD.formatted(task.getId()));
     }
-    String asked = toComparableStatusName(statusName);
-    List<StatusDto> matching = statuses.stream()
-                                       .filter(status -> asked.equals(toComparableStatusName(status.getName()))
-                                                         || asked.equals(toComparableStatusName(statusLabel(status.getName(),
-                                                                                                            locale))))
-                                       .toList();
+    List<StatusDto> matching = statusesNamed(statuses, statusName, locale);
     if (matching.isEmpty()) {
       throw new ObjectNotFoundException(MSG_STATUS_NAME_NOT_FOUND.formatted(statusName.strip(),
                                                                             statuses.stream()
@@ -281,6 +277,59 @@ class TaskStatusResolver {
                                                                                            .collect(Collectors.joining(System.lineSeparator()))));
     }
     return matching.get(0);
+  }
+
+  /**
+   * Finds the columns of a board that have a name, to list their tasks: as a
+   * move finds them, and when none has that name in the user's language, those
+   * whose label has it in any other language of the platform. A digital worker
+   * lists tasks from instructions a manager may have written in another
+   * language than the worker's account.
+   *
+   * @param projectId a board's id
+   * @param statusName the name asked for
+   * @param locale the user's language
+   * @param otherLocales the platform's languages, read only when no column has
+   *          that name in the user's
+   * @return the columns with that name, several when they share it; empty when
+   *         the board has none
+   */
+  List<StatusDto> findStatusesByName(long projectId, String statusName, Locale locale, Supplier<List<Locale>> otherLocales) {
+    List<StatusDto> statuses = statusService.getStatuses(projectId);
+    if (CollectionUtils.isEmpty(statuses)) {
+      return Collections.emptyList();
+    }
+    List<StatusDto> matching = statusesNamed(statuses, statusName, locale);
+    if (!matching.isEmpty()) {
+      return matching;
+    }
+    List<Locale> locales = otherLocales.get();
+    return statuses.stream()
+                   .filter(status -> locales.stream().anyMatch(other -> isNamed(status, statusName, other)))
+                   .toList();
+  }
+
+  /**
+   * @param statuses the columns of a board
+   * @param statusName the name asked for
+   * @param locale the language of the labels
+   * @return those with that name, in their order on the board
+   */
+  private List<StatusDto> statusesNamed(List<StatusDto> statuses, String statusName, Locale locale) {
+    return statuses.stream().filter(status -> isNamed(status, statusName, locale)).toList();
+  }
+
+  /**
+   * @param status a column
+   * @param statusName the name asked for
+   * @param locale the language of its label
+   * @return whether that name is its stored name or its label, case, accents
+   *         and spaces aside
+   */
+  private boolean isNamed(StatusDto status, String statusName, Locale locale) {
+    String asked = toComparableStatusName(statusName);
+    return asked.equals(toComparableStatusName(status.getName()))
+        || asked.equals(toComparableStatusName(statusLabel(status.getName(), locale)));
   }
 
   /**

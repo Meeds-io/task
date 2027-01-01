@@ -48,6 +48,7 @@ import org.mockito.junit.MockitoJUnitRunner;
 
 import org.exoplatform.commons.exception.ObjectNotFoundException;
 import org.exoplatform.portal.config.UserACL;
+import org.exoplatform.services.resources.LocaleConfigService;
 import org.exoplatform.services.resources.ResourceBundleService;
 import org.exoplatform.services.security.Identity;
 import org.exoplatform.social.core.manager.IdentityManager;
@@ -119,6 +120,9 @@ public class TaskMcpToolSearchTest {
   private TaskSpaceScopeResolver  spaceScopeResolver;
 
   @Mock
+  private LocaleConfigService     localeConfigService;
+
+  @Mock
   private Identity                currentIdentity;
 
   @Mock
@@ -158,7 +162,8 @@ public class TaskMcpToolSearchTest {
                            userAcl,
                            permanentLinkService,
                            favoriteService,
-                           spaceScopeResolver) {
+                           spaceScopeResolver,
+                           localeConfigService) {
       @Override
       public Identity getCurrentUserAclIdentity() {
         return currentIdentity;

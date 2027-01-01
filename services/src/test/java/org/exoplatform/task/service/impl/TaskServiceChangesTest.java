@@ -365,6 +365,35 @@ public class TaskServiceChangesTest {
   }
 
   /**
+   * A task entered its column at its latest move before the date, or at its
+   * creation when it never moved; one with neither is left out; one read for
+   * the whole page, and none for an empty page. Mutants: the creation date
+   * kept over the move; another action list; the read done per task.
+   */
+  @Test
+  public void aTaskEnteredItsColumnAtItsLatestMoveOrAtItsCreation() {
+    Date created = Date.from(Instant.parse("2026-09-01T00:00:00Z"));
+    TaskDto moved = mock(TaskDto.class);
+    when(moved.getId()).thenReturn(TASK_ID);
+    when(moved.getCreatedTime()).thenReturn(created);
+    TaskDto still = mock(TaskDto.class);
+    when(still.getId()).thenReturn(13L);
+    when(still.getCreatedTime()).thenReturn(created);
+    TaskDto undated = mock(TaskDto.class);
+    when(undated.getId()).thenReturn(14L);
+    ChangeLogEntry move = logOf(TASK_ID, 2, "edit_status", "InProgress", "2026-09-20T09:00:00Z");
+    when(taskStorage.getLatestTaskLogsBefore(List.of(TASK_ID, 13L, 14L), SINCE, TaskQuery.STATUS_ENTRY_ACTIONS))
+        .thenReturn(List.of(move));
+
+    assertEquals(Map.of(TASK_ID, Date.from(Instant.parse("2026-09-20T09:00:00Z")), 13L, created),
+                 taskService.getStatusEntryDates(List.of(moved, still, undated), SINCE));
+    assertEquals(Map.of(), taskService.getStatusEntryDates(List.of(), SINCE));
+    verify(taskStorage).getLatestTaskLogsBefore(org.mockito.ArgumentMatchers.anyCollection(),
+                                                org.mockito.ArgumentMatchers.any(),
+                                                org.mockito.ArgumentMatchers.anyCollection());
+  }
+
+  /**
    * @param taskId the task the entry is logged on
    * @param id the entry identifier
    * @param actionName its action

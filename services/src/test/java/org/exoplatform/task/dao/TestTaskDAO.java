@@ -762,6 +762,91 @@ public class TestTaskDAO extends AbstractTest {
   }
 
   /**
+   * A task not moved since a date is open, was created before it and has no
+   * status or project change at or after it, whatever its other changes: a
+   * change of title or assignee keeps it, a move exactly at the date leaves it
+   * out, as do a creation at the date, a completed task, and a copy made since,
+   * whose creation date is its source's and whose log alone tells when it was
+   * made. A personal task, in no column, is left out. A move before the
+   * date keeps it, and so does the column read by its id. The count and the
+   * listing by last activity select the same tasks. Mutants: the negation
+   * dropped; the date excluded; the creation date ignored or included; the
+   * completed tasks kept; another action list; the column ignored; the logged
+   * creation ignored; the personal tasks kept.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void testFindTasksNotMovedSince() throws Exception {
+    Date since = Date.from(Instant.now().truncatedTo(ChronoUnit.SECONDS).minus(7, ChronoUnit.DAYS));
+    Date before = Date.from(since.toInstant().minusSeconds(1));
+    Project project = new Project();
+    project.setName("Stuck");
+    project = daoHandler.getProjectHandler().create(project);
+    Status doing = newStatusInstance("InProgress", 1);
+    doing.setProject(project);
+    daoHandler.getStatusHandler().create(doing);
+    Status done = newStatusInstance("Done", 2);
+    done.setProject(project);
+    daoHandler.getStatusHandler().create(done);
+    createTaskIn(doing, "never moved", before);
+    createTaskIn(doing, "without a creation date", null);
+    addLog(createTaskIn(doing, "moved before", before), "edit_status", before);
+    addLog(createTaskIn(doing, "renamed since", before), "edit_title", new Date());
+    addLog(createTaskIn(doing, "assigned since", before), "assign", new Date());
+    addLog(createTaskIn(doing, "moved at the date", before), "edit_status", since);
+    addLog(createTaskIn(doing, "changed project since", before), "edit_project", new Date());
+    Task twice = createTaskIn(doing, "moved before and since", before);
+    addLog(twice, "edit_status", before);
+    addLog(twice, "edit_status", new Date());
+    createTaskIn(doing, "created at the date", since);
+    addLog(createTaskIn(doing, "copied since", before), "created", new Date());
+    addLog(createTaskIn(doing, "copied before", before), "created", before);
+    Task completed = createTaskIn(doing, "completed", before);
+    completed.setCompleted(true);
+    tDAO.update(completed);
+    createTaskIn(done, "in another column", before);
+    createTaskIn(null, "personal", before);
+
+    TaskQuery everywhere = new TaskQuery();
+    everywhere.setNotMovedSince(since);
+    Assert.assertFalse(titlesOf(tDAO.findLastUpdatedTasks(everywhere)).contains("personal"));
+    TaskQuery query = new TaskQuery();
+    query.setProjectIds(Arrays.asList(project.getId()));
+    query.setNotMovedSince(since);
+    Assert.assertEquals(new HashSet<>(Arrays.asList("never moved", "without a creation date", "moved before", "renamed since", "assigned since", "copied before", "in another column")),
+                        titlesOf(tDAO.findLastUpdatedTasks(query)));
+    Assert.assertEquals(7, tDAO.findTasks(query).getSize());
+
+    query.setStatusIds(Arrays.asList(doing.getId()));
+    Assert.assertEquals(new HashSet<>(Arrays.asList("never moved", "without a creation date", "moved before", "renamed since", "assigned since", "copied before")),
+                        titlesOf(tDAO.findLastUpdatedTasks(query)));
+    Assert.assertEquals(6, tDAO.findTasks(query).getSize());
+  }
+
+  /**
+   * @param status a column
+   * @param title the task title
+   * @param createdTime its creation date
+   * @return the open task created in that column
+   */
+  private Task createTaskIn(Status status, String title, Date createdTime) {
+    Task task = newTaskInstance(title, "", null);
+    task.setStatus(status);
+    task.setCreatedTime(createdTime);
+    return tDAO.create(task);
+  }
+
+  /**
+   * @param tasks a listing
+   * @return the titles of all its tasks
+   * @throws Exception never
+   */
+  private static Set<String> titlesOf(ListAccess<Task> tasks) throws Exception {
+    return Arrays.stream(tasks.load(0, -1)).map(Task::getTitle).collect(Collectors.toSet());
+  }
+
+  /**
    * The acceptance call: changed_since on a project's tasks, through the
    * listing by last activity the tool reads, loads the project's tasks that
    * moved and not those of another project, nor the project's task that did

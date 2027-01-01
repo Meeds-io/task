@@ -66,6 +66,8 @@ import org.exoplatform.commons.exception.ObjectNotFoundException;
 import org.exoplatform.commons.utils.CommonsUtils;
 import org.exoplatform.container.component.RequestLifeCycle;
 import org.exoplatform.portal.config.UserACL;
+import org.exoplatform.services.resources.LocaleConfig;
+import org.exoplatform.services.resources.LocaleConfigService;
 import org.exoplatform.services.resources.ResourceBundleService;
 import org.exoplatform.services.security.Identity;
 import org.exoplatform.social.core.manager.IdentityManager;
@@ -125,6 +127,7 @@ import io.meeds.task.mcp.model.TaskCommentCollectionModel;
 import io.meeds.task.mcp.model.TaskCommentModel;
 import io.meeds.task.mcp.model.TaskListItemModel;
 import io.meeds.task.mcp.util.TaskDescriptionText;
+import io.meeds.task.mcp.util.WorkingDays;
 import io.meeds.task.mcp.model.ProjectTaskCountModel;
 import io.meeds.task.mcp.model.StatusTaskCountModel;
 import io.meeds.task.mcp.model.TaskGroupCountModel;
@@ -364,6 +367,28 @@ public class TaskMcpTool implements McpToolPlugin {
                                                                            + "due_from/due_to the tasks due in a range: pass one "
                                                                            + "of them, not both";
 
+  private static final String           MSG_STATUS_ID_AND_NAME          =
+                                                               "status_id and status_name both name a column: pass one of them, not both";
+
+  private static final String           MSG_STATUS_NAME_NO_PROJECT      =
+                                                                   "status_name names a column of one project: pass project_id with it";
+
+  /** The summary of a listing of a column the project doesn't have. */
+  private static final String           SUMMARY_NO_SUCH_COLUMN          =
+                                                               "No column of the project \"%s\" is named \"%s\", so no task is listed: "
+                                                                   + "its columns are \"%s\".";
+
+  /** The most working days not_moved_for_working_days counts: about a year. */
+  private static final int              MAX_NOT_MOVED_WORKING_DAYS      = 260;
+
+  private static final String           MSG_NOT_MOVED_RANGE             =
+                                                            "not_moved_for_working_days must be from 1 to "
+                                                                + MAX_NOT_MOVED_WORKING_DAYS + ", not %d";
+
+  private static final String           MSG_NOT_MOVED_COMPLETED         =
+                                                                "not_moved_for_working_days lists open tasks: pass neither "
+                                                                    + "completed_only nor completed_since with it";
+
   private static final String           MSG_WITHOUT_DUE_DATE_AND_OVERDUE =
                                                                          "without_due_date lists the tasks with no due date, "
                                                                              + "which are never overdue: pass one of "
@@ -393,6 +418,8 @@ public class TaskMcpTool implements McpToolPlugin {
 
   private final TaskSpaceScopeResolver  spaceScopeResolver;
 
+  private final LocaleConfigService     localeConfigService;
+
   private final TaskStatusResolver      statusResolver;
 
   /**
@@ -409,6 +436,7 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param favoriteService reads and writes the favorites
    * @param spaceScopeResolver tells the space of a project, for a run limited
    *          to a space
+   * @param localeConfigService reads the languages the platform offers
    */
   public TaskMcpTool(ProjectService projectService,
                      StatusService statusService,
@@ -421,7 +449,8 @@ public class TaskMcpTool implements McpToolPlugin {
                      UserACL userAcl,
                      PermanentLinkService permanentLinkService,
                      FavoriteService favoriteService,
-                     TaskSpaceScopeResolver spaceScopeResolver) {
+                     TaskSpaceScopeResolver spaceScopeResolver,
+                     LocaleConfigService localeConfigService) {
     this.favoriteService = favoriteService;
     this.spaceScopeResolver = spaceScopeResolver;
     this.projectService = projectService;
@@ -434,6 +463,7 @@ public class TaskMcpTool implements McpToolPlugin {
     this.identityManager = identityManager;
     this.userAcl = userAcl;
     this.permanentLinkService = permanentLinkService;
+    this.localeConfigService = localeConfigService;
     this.statusResolver = new TaskStatusResolver(taskService, statusService, userAcl, resourceBundleService);
   }
 
@@ -1130,6 +1160,14 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param unassignedOnly whether only the tasks with no assignee are listed
    * @param boardsOnly whether only the tasks on a board are listed, the
    *          personal tasks left out
+   * @param notMovedForWorkingDays the working days, Monday to Friday, today
+   *          included, the open tasks listed have stayed in their column for,
+   *          null for any; each list item then tells when it entered it, the
+   *          longest there first within the page unless {@code overdueOnly}
+   * @param statusName the name of the column of the tasks listed, with a
+   *          {@code projectId}, blank for any: its stored name or its label in
+   *          a language of the platform; when the project has no such column,
+   *          the answer lists no task and its summary names the columns
    * @return the tasks, with their count and whether more remain, and with
    *         {@code groupByProject} or {@code groupBy} the count of each board
    *         or group
@@ -1142,7 +1180,11 @@ public class TaskMcpTool implements McpToolPlugin {
    *           comes with {@code groupByProject} for another grouping, or when
    *           {@code completedOnly} comes with {@code overdueOnly}, or with
    *           {@code hideCompletedTasks} and no {@code completedSince}, or
-   *           when {@code unassignedOnly} comes with an {@code assignee}
+   *           when {@code unassignedOnly} comes with an {@code assignee}, or
+   *           when {@code notMovedForWorkingDays} is out of its range or
+   *           comes with {@code completedOnly} or {@code completedSince}, or
+   *           when {@code statusName} comes with {@code statusId} or without
+   *           {@code projectId}
    */
   public TaskCollectionModel listTasks(Long projectId, // NOSONAR the tool's parameters, each one its own
                                        Boolean hideCompletedTasks,
@@ -1165,10 +1207,14 @@ public class TaskMcpTool implements McpToolPlugin {
                                        Boolean managedOnly,
                                        Boolean completedOnly,
                                        Boolean unassignedOnly,
-                                       Boolean boardsOnly) throws IllegalAccessException, ObjectNotFoundException {
+                                       Boolean boardsOnly,
+                                       Integer notMovedForWorkingDays,
+                                       String statusName) throws IllegalAccessException, ObjectNotFoundException {
     String grouping = getGrouping(groupBy, groupByProject);
     checkCompletedOnly(completedOnly, overdueOnly, hideCompletedTasks, completedSince);
     checkUnassignedOnly(unassignedOnly, assignee);
+    checkNotMoved(notMovedForWorkingDays, completedOnly, completedSince);
+    checkStatusName(statusName, statusId, projectId);
     ZoneId zone = getCurrentUserZone();
     LocalDate today = getToday(zone);
     Date changedSinceDate = parseSince(changedSince, ARG_CHANGED_SINCE, zone);
@@ -1202,6 +1248,21 @@ public class TaskMcpTool implements McpToolPlugin {
       // no assignee, whatever the coworkers: the card shows nobody assigned
       taskQuery.setUnassigned(false);
     }
+    if (StringUtils.isNotBlank(statusName)) {
+      List<Long> statusIds = statusResolver.findStatusesByName(projectId, statusName, getCurrentUserLocale(), this::getLocales)
+                                           .stream()
+                                           .map(StatusDto::getId)
+                                           .toList();
+      if (statusIds.isEmpty()) {
+        return toNoSuchColumn(projectId, statusName, getOffset(offset), getLimit(limit));
+      }
+      taskQuery.setStatusIds(statusIds);
+    }
+    Date notMovedSince = notMovedForWorkingDays == null ? null :
+                                                        Date.from(WorkingDays.firstOfLatest(today, notMovedForWorkingDays)
+                                                                             .atStartOfDay(zone)
+                                                                             .toInstant());
+    taskQuery.setNotMovedSince(notMovedSince);
     int usedOffset = getOffset(offset);
     int usedLimit = getLimit(limit);
     List<TaskDto> tasks = Boolean.TRUE.equals(overdueOnly) ? findOverdueTasks(taskQuery, usedOffset, usedLimit) :
@@ -1213,8 +1274,15 @@ public class TaskMcpTool implements McpToolPlugin {
     }
     Date since = changedSinceDate == null ? completedSinceDate : changedSinceDate;
     List<?> taskModels;
+    Map<Long, Date> statusEntryDates = notMovedSince == null ? Map.of() :
+                                                             taskService.getStatusEntryDates(tasks, notMovedSince);
+    if (!Boolean.TRUE.equals(overdueOnly)) {
+      tasks = sortLongestInStatusFirst(tasks, statusEntryDates);
+    }
     if (!Boolean.TRUE.equals(includeChangeLog)) {
-      taskModels = toTaskListItems(tasks, since, zone, Boolean.TRUE.equals(includeDescription));
+      List<TaskListItemModel> items = toTaskListItems(tasks, since, zone, Boolean.TRUE.equals(includeDescription));
+      items.forEach(item -> item.setInStatusSince(formatDate(statusEntryDates.get(item.getId()))));
+      taskModels = items;
     } else if (since != null) {
       taskModels = toTaskWithChangesModels(tasks, since, true, zone);
     } else {
@@ -1254,7 +1322,9 @@ public class TaskMcpTool implements McpToolPlugin {
                                                   Boolean.TRUE.equals(managedOnly),
                                                   Boolean.TRUE.equals(completedOnly),
                                                   Boolean.TRUE.equals(unassignedOnly),
-                                                  Boolean.TRUE.equals(boardsOnly));
+                                                  Boolean.TRUE.equals(boardsOnly),
+                                                  notMovedForWorkingDays,
+                                                  statusName);
       if (GROUP_BY_PROJECT.equals(grouping)) {
         setProjectCounts(collection,
                          taskQuery,
@@ -3068,6 +3138,95 @@ public class TaskMcpTool implements McpToolPlugin {
   }
 
   /**
+   * Refuses a number of working days out of its range, and the completed
+   * tasks among those that stay in their column, which are open.
+   *
+   * @param notMovedForWorkingDays the not_moved_for_working_days argument,
+   *          null for none
+   * @param completedOnly whether only the completed tasks are asked for
+   * @param completedSince the completed_since argument, blank for none
+   * @throws IllegalArgumentException when the number is out of its range, or
+   *           comes with completed_only or completed_since
+   */
+  private void checkNotMoved(Integer notMovedForWorkingDays, Boolean completedOnly, String completedSince) {
+    if (notMovedForWorkingDays == null) {
+      return;
+    }
+    if (notMovedForWorkingDays < 1 || notMovedForWorkingDays > MAX_NOT_MOVED_WORKING_DAYS) {
+      throw new IllegalArgumentException(MSG_NOT_MOVED_RANGE.formatted(notMovedForWorkingDays));
+    }
+    if (Boolean.TRUE.equals(completedOnly) || StringUtils.isNotBlank(completedSince)) {
+      throw new IllegalArgumentException(MSG_NOT_MOVED_COMPLETED);
+    }
+  }
+
+  /**
+   * Refuses a column name beside a column id, or without the project whose
+   * column it names.
+   *
+   * @param statusName the status_name argument, blank for none
+   * @param statusId the status_id argument, null for none
+   * @param projectId the project, null or 0 for none
+   * @throws IllegalArgumentException when the name comes with an id, or with
+   *           no project
+   */
+  private void checkStatusName(String statusName, Long statusId, Long projectId) {
+    if (StringUtils.isBlank(statusName)) {
+      return;
+    }
+    if (statusId != null) {
+      throw new IllegalArgumentException(MSG_STATUS_ID_AND_NAME);
+    }
+    if (projectId == null || projectId <= 0) {
+      throw new IllegalArgumentException(MSG_STATUS_NAME_NO_PROJECT);
+    }
+  }
+
+  /**
+   * @param projectId a project the user can view
+   * @param statusName the name none of its columns has
+   * @param offset the offset asked for
+   * @param limit the limit asked for
+   * @return a listing with no task, whose summary says that the project has no
+   *         such column and names those it has
+   */
+  @SneakyThrows
+  private TaskCollectionModel toNoSuchColumn(Long projectId, String statusName, int offset, int limit) {
+    TaskCollectionModel collection = toTaskCollection(Collections.emptyList(), offset, limit, 0);
+    collection.setSummary(SUMMARY_NO_SUCH_COLUMN.formatted(projectService.getProject(projectId).getName(),
+                                                           statusName.strip(),
+                                                           statusResolver.projectStatuses(projectId, getCurrentUserLocale())
+                                                                         .stream()
+                                                                         .map(ProjectStatus::getLabel)
+                                                                         .collect(Collectors.joining("\", \""))));
+    return collection;
+  }
+
+  /**
+   * @return the languages the platform offers
+   */
+  private List<Locale> getLocales() {
+    return localeConfigService.getLocalConfigs().stream().map(LocaleConfig::getLocale).toList();
+  }
+
+  /**
+   * @param tasks the tasks of a page
+   * @param statusEntryDates when each entered its column, by task id, empty
+   *          when the listing doesn't ask for it
+   * @return the tasks, the longest in their column first, one with no known
+   *         date before them; in their own order when no date is given
+   */
+  private List<TaskDto> sortLongestInStatusFirst(List<TaskDto> tasks, Map<Long, Date> statusEntryDates) {
+    if (statusEntryDates.isEmpty()) {
+      return tasks;
+    }
+    return tasks.stream()
+                .sorted(Comparator.comparing((TaskDto task) -> statusEntryDates.get(task.getId()),
+                                             Comparator.nullsFirst(Comparator.naturalOrder())))
+                .toList();
+  }
+
+  /**
    * Counts board by board the tasks a listing selects, each board beside its
    * open and overdue tasks and split status by status, the boards with the
    * most selected tasks first, then by name and identifier, so that two calls
@@ -3616,7 +3775,8 @@ public class TaskMcpTool implements McpToolPlugin {
    * @return true when one of them narrows the tasks beyond their board and
    *         their open state: a priority, an assignee, a status, a title, a
    *         due date or its absence, a change or completion date,
-   *         completed_only or unassigned_only
+   *         completed_only, unassigned_only, not_moved_for_working_days or
+   *         status_name
    */
   private static boolean isNarrowed(ListingFilters filters) {
     return filters.withoutDueDate()
@@ -3629,7 +3789,9 @@ public class TaskMcpTool implements McpToolPlugin {
         || StringUtils.isNotBlank(filters.changedSince())
         || StringUtils.isNotBlank(filters.completedSince())
         || filters.completedOnly()
-        || filters.unassignedOnly();
+        || filters.unassignedOnly()
+        || filters.notMovedForWorkingDays() != null
+        || StringUtils.isNotBlank(filters.statusName());
   }
 
   /**
@@ -3709,10 +3871,12 @@ public class TaskMcpTool implements McpToolPlugin {
    * @param filters the filters a listing applied
    * @return whether the listing selects open tasks only: hide_completed_tasks
    *         keeps the completed tasks when completed_since is given
-   *         (TaskServiceImpl#addChangeFilter)
+   *         (TaskServiceImpl#addChangeFilter), and not_moved_for_working_days
+   *         never does
    */
   private static boolean isOpenOnly(ListingFilters filters) {
-    return filters.overdueOnly() || filters.hideCompleted() && StringUtils.isBlank(filters.completedSince());
+    return filters.overdueOnly() || filters.notMovedForWorkingDays() != null
+        || filters.hideCompleted() && StringUtils.isBlank(filters.completedSince());
   }
 
   /**
@@ -3772,6 +3936,9 @@ public class TaskMcpTool implements McpToolPlugin {
     if (filters.statusId() != null) {
       words.append(" in status ").append(filters.statusId());
     }
+    if (StringUtils.isNotBlank(filters.statusName())) {
+      words.append(" in column \"").append(filters.statusName().strip()).append('"');
+    }
     if (filters.withoutDueDate()) {
       words.append(" with no due date");
     }
@@ -3786,6 +3953,11 @@ public class TaskMcpTool implements McpToolPlugin {
     }
     if (StringUtils.isNotBlank(filters.completedSince())) {
       words.append(" completed since ").append(filters.completedSince().trim());
+    }
+    if (filters.notMovedForWorkingDays() != null) {
+      words.append(" not moved for ")
+           .append(filters.notMovedForWorkingDays())
+           .append(filters.notMovedForWorkingDays() == 1 ? " working day" : " working days");
     }
     return words.toString();
   }
@@ -3813,6 +3985,9 @@ public class TaskMcpTool implements McpToolPlugin {
    *          (EXO-94785)
    * @param boardsOnly whether only the tasks on a board are listed
    *          (EXO-94747)
+   * @param notMovedForWorkingDays the working days the tasks listed have
+   *          stayed in their column for, null for any
+   * @param statusName the name of their column, blank for any
    */
   record ListingFilters(boolean overdueOnly, // NOSONAR the tool's filters, each one its own
                         boolean hideCompleted,
@@ -3828,7 +4003,9 @@ public class TaskMcpTool implements McpToolPlugin {
                         boolean managedOnly,
                         boolean completedOnly,
                         boolean unassignedOnly,
-                        boolean boardsOnly) {
+                        boolean boardsOnly,
+                        Integer notMovedForWorkingDays,
+                        String statusName) {
   }
 
   /**

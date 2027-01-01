@@ -523,7 +523,9 @@ public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler
   /**
    * Builds a {@link SingleCondition#LOGGED_SINCE} condition as an
    * {@code EXISTS} subquery on the task's change log, so that one entry
-   * matches both the action and the date; any other condition as
+   * matches both the action and the date, and a
+   * {@link SingleCondition#NOT_LOGGED_SINCE} one as its negation; any other
+   * condition as
    * {@link CommonJPADAO} does.
    *
    * @param condition the condition
@@ -537,14 +539,16 @@ public class TaskDAOImpl extends CommonJPADAO<Task, Long> implements TaskHandler
                                                Root<Task> root,
                                                CriteriaBuilder cb,
                                                CriteriaQuery query) {
-    if (SingleCondition.LOGGED_SINCE.equals(condition.getType()) && condition.getValue() instanceof LoggedSince loggedSince) {
+    boolean notLogged = SingleCondition.NOT_LOGGED_SINCE.equals(condition.getType());
+    if ((notLogged || SingleCondition.LOGGED_SINCE.equals(condition.getType()))
+        && condition.getValue() instanceof LoggedSince loggedSince) {
       Subquery<Long> logs = query.subquery(Long.class);
       Root<ChangeLog> log = logs.from(ChangeLog.class);
       logs.select(log.get("id"));
       logs.where(cb.equal(log.get("task"), root),
                  log.get("actionName").in(loggedSince.actionNames()),
                  cb.greaterThanOrEqualTo(log.<Date> get("createdTime"), loggedSince.since()));
-      return cb.exists(logs);
+      return notLogged ? cb.not(cb.exists(logs)) : cb.exists(logs);
     }
     return super.buildSingleCondition(condition, root, cb, query);
   }

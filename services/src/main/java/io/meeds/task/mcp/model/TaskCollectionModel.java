@@ -181,7 +181,9 @@ public class TaskCollectionModel {
 
   /**
    * With {@code group_by_project}, one sentence stating the count, the
-   * filters applied and the boards, built from the fields above (EXO-94360).
+   * filters applied and the boards, built from the fields above (EXO-94360);
+   * in a listing of a column the project doesn't have, a sentence saying so
+   * with the names of its columns.
    */
   @JsonInclude(Include.NON_NULL)
   private String  summary;
