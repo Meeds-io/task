@@ -1274,12 +1274,12 @@ public class TaskMcpTool implements McpToolPlugin {
     }
     Date since = changedSinceDate == null ? completedSinceDate : changedSinceDate;
     List<?> taskModels;
+    Map<Long, Date> statusEntryDates = notMovedSince == null ? Map.of() :
+                                                             taskService.getStatusEntryDates(tasks, notMovedSince);
+    if (!Boolean.TRUE.equals(overdueOnly)) {
+      tasks = sortLongestInStatusFirst(tasks, statusEntryDates);
+    }
     if (!Boolean.TRUE.equals(includeChangeLog)) {
-      Map<Long, Date> statusEntryDates = notMovedSince == null ? Map.of() :
-                                                               taskService.getStatusEntryDates(tasks, notMovedSince);
-      if (!Boolean.TRUE.equals(overdueOnly)) {
-        tasks = sortLongestInStatusFirst(tasks, statusEntryDates);
-      }
       List<TaskListItemModel> items = toTaskListItems(tasks, since, zone, Boolean.TRUE.equals(includeDescription));
       items.forEach(item -> item.setInStatusSince(formatDate(statusEntryDates.get(item.getId()))));
       taskModels = items;

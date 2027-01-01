@@ -7135,7 +7135,7 @@ public class TaskMcpToolTest {
                          .anyMatch(c -> isSingle(c,
                                                  SingleCondition.NOT_LOGGED_SINCE,
                                                  "logs",
-                                                 new LoggedSince(List.of("edit_status", "edit_project", "remove_project"), since))));
+                                                 new LoggedSince(List.of("created", "edit_status", "edit_project", "remove_project"), since))));
     assertTrue(conditions.stream()
                          .anyMatch(c -> c instanceof AggregateCondition created
                                         && AggregateCondition.OR.equals(created.getType())
@@ -7147,6 +7147,24 @@ public class TaskMcpToolTest {
     assertNull(items.get(0).getInStatusSince());
     assertEquals("2026-09-01T08:00:00Z", items.get(1).getInStatusSince());
     assertEquals("2026-09-30T08:00:00Z", items.get(2).getInStatusSince());
+  }
+
+  /**
+   * With include_change_log too, the longest in its column comes first.
+   * Mutant: the page sorted without the change log only.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void theLongestInItsColumnComesFirstWithTheChangeLogToo() throws Exception { // NOSONAR
+    TaskDto recent = mockTaskWithProject(21L, new Date());
+    TaskDto oldest = mockTaskWithProject(22L, new Date());
+    when(taskService.findLastUpdatedTasks(any(), eq(0), eq(10))).thenReturn(List.of(recent, oldest));
+    when(taskService.getStatusEntryDates(any(), any())).thenReturn(Map.of(21L, new Date(2000L), 22L, new Date(1000L)));
+
+    TaskCollectionModel result = runWithInstantDates(() -> tool.listTasks(null, false, true, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 5, null));
+
+    assertEquals(List.of(22L, 21L), result.getTasks().stream().map(t -> ((TaskModel) t).getId()).toList());
   }
 
   /**

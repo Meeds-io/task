@@ -83,9 +83,6 @@ import static org.exoplatform.task.util.TaskUtil.*;
 @Singleton
 public class TaskServiceImpl implements TaskService {
 
-    /** The actions whose latest entry tells the status a task is in */
-    private static final List<String> STATUS_ACTIONS   = List.of("created", "edit_status", "edit_project", "remove_project");
-
     /** The actions whose latest entry tells the project a task is in */
     private static final List<String> PROJECT_ACTIONS  = List.of("edit_project", "remove_project");
 
@@ -359,7 +356,7 @@ public class TaskServiceImpl implements TaskService {
         Map<Long, List<ChangeLogEntry>> logs = new HashMap<>();
         Set<Long> readEntries = new HashSet<>();
         Stream.of(taskStorage.getTaskLogsSince(taskIds, since),
-                  taskStorage.getLatestTaskLogsBefore(taskIds, since, STATUS_ACTIONS),
+                  taskStorage.getLatestTaskLogsBefore(taskIds, since, TaskQuery.STATUS_ENTRY_ACTIONS),
                   taskStorage.getLatestTaskLogsBefore(taskIds, since, PROJECT_ACTIONS),
                   taskStorage.getLatestTaskLogsBefore(taskIds, since, ASSIGNEE_ACTIONS))
               .flatMap(List::stream)
@@ -385,7 +382,7 @@ public class TaskServiceImpl implements TaskService {
              .forEach(task -> dates.put(task.getId(), task.getCreatedTime()));
         taskStorage.getLatestTaskLogsBefore(tasks.stream().map(TaskDto::getId).distinct().toList(),
                                             before,
-                                            TaskQuery.STATUS_CHANGE_ACTIONS)
+                                            TaskQuery.STATUS_ENTRY_ACTIONS)
                    .forEach(log -> dates.put(log.getTask().getId(), new Date(log.getCreatedTime())));
         return dates;
     }

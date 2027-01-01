@@ -765,11 +765,14 @@ public class TestTaskDAO extends AbstractTest {
    * A task not moved since a date is open, was created before it and has no
    * status or project change at or after it, whatever its other changes: a
    * change of title or assignee keeps it, a move exactly at the date leaves it
-   * out, as do a creation at the date and a completed task. A move before the
+   * out, as do a creation at the date, a completed task, and a copy made since,
+   * whose creation date is its source's and whose log alone tells when it was
+   * made. A personal task, in no column, is left out. A move before the
    * date keeps it, and so does the column read by its id. The count and the
    * listing by last activity select the same tasks. Mutants: the negation
    * dropped; the date excluded; the creation date ignored or included; the
-   * completed tasks kept; another action list; the column ignored.
+   * completed tasks kept; another action list; the column ignored; the logged
+   * creation ignored; the personal tasks kept.
    *
    * @throws Exception never
    */
@@ -797,22 +800,28 @@ public class TestTaskDAO extends AbstractTest {
     addLog(twice, "edit_status", before);
     addLog(twice, "edit_status", new Date());
     createTaskIn(doing, "created at the date", since);
+    addLog(createTaskIn(doing, "copied since", before), "created", new Date());
+    addLog(createTaskIn(doing, "copied before", before), "created", before);
     Task completed = createTaskIn(doing, "completed", before);
     completed.setCompleted(true);
     tDAO.update(completed);
     createTaskIn(done, "in another column", before);
+    createTaskIn(null, "personal", before);
 
+    TaskQuery everywhere = new TaskQuery();
+    everywhere.setNotMovedSince(since);
+    Assert.assertFalse(titlesOf(tDAO.findLastUpdatedTasks(everywhere)).contains("personal"));
     TaskQuery query = new TaskQuery();
     query.setProjectIds(Arrays.asList(project.getId()));
     query.setNotMovedSince(since);
-    Assert.assertEquals(new HashSet<>(Arrays.asList("never moved", "without a creation date", "moved before", "renamed since", "assigned since", "in another column")),
+    Assert.assertEquals(new HashSet<>(Arrays.asList("never moved", "without a creation date", "moved before", "renamed since", "assigned since", "copied before", "in another column")),
                         titlesOf(tDAO.findLastUpdatedTasks(query)));
-    Assert.assertEquals(6, tDAO.findTasks(query).getSize());
+    Assert.assertEquals(7, tDAO.findTasks(query).getSize());
 
     query.setStatusIds(Arrays.asList(doing.getId()));
-    Assert.assertEquals(new HashSet<>(Arrays.asList("never moved", "without a creation date", "moved before", "renamed since", "assigned since")),
+    Assert.assertEquals(new HashSet<>(Arrays.asList("never moved", "without a creation date", "moved before", "renamed since", "assigned since", "copied before")),
                         titlesOf(tDAO.findLastUpdatedTasks(query)));
-    Assert.assertEquals(5, tDAO.findTasks(query).getSize());
+    Assert.assertEquals(6, tDAO.findTasks(query).getSize());
   }
 
   /**

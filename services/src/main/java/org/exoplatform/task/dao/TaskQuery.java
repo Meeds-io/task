@@ -41,6 +41,14 @@ public class TaskQuery extends Query implements Cloneable {
    */
   public static final List<String> STATUS_CHANGE_ACTIONS   = List.of("edit_status", "edit_project", "remove_project");
 
+  /**
+   * The change log actions that put a task in its column: its creation, which
+   * alone dates a copy, as the copy keeps its source's creation date, or a
+   * status change.
+   */
+  public static final List<String> STATUS_ENTRY_ACTIONS    = Stream.concat(Stream.of("created"), STATUS_CHANGE_ACTIONS.stream())
+                                                                   .toList();
+
   /** The change log action of a due date change. */
   public static final String       DUE_DATE_CHANGE_ACTION  = "edit_duedate";
 
@@ -376,8 +384,9 @@ public class TaskQuery extends Query implements Cloneable {
   /**
    * Selects the open tasks that entered their column before the given date
    * and have not left it since, as their change log records it: created
-   * before the date, with no status or project change at or after it. A task
-   * with no creation date is selected on its change log alone.
+   * before the date, with no creation, as a copy's, and no status or project
+   * change logged at or after it. A task with no creation date is selected on
+   * its change log alone, and a personal task, in no column, never.
    *
    * @param since the earliest date of the moves that leave a task out,
    *          included; null for no condition
@@ -385,8 +394,9 @@ public class TaskQuery extends Query implements Cloneable {
   public void setNotMovedSince(Date since) {
     if (since != null) {
       setCompleted(false);
+      setOnBoards();
       add(Conditions.or(isNull(TASK_CREATED_TIME), lt(TASK_CREATED_TIME, since)));
-      add(notLoggedSince(STATUS_CHANGE_ACTIONS, since));
+      add(notLoggedSince(STATUS_ENTRY_ACTIONS, since));
     }
   }
 

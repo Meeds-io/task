@@ -382,7 +382,7 @@ public class TaskServiceChangesTest {
     TaskDto undated = mock(TaskDto.class);
     when(undated.getId()).thenReturn(14L);
     ChangeLogEntry move = logOf(TASK_ID, 2, "edit_status", "InProgress", "2026-09-20T09:00:00Z");
-    when(taskStorage.getLatestTaskLogsBefore(List.of(TASK_ID, 13L, 14L), SINCE, TaskQuery.STATUS_CHANGE_ACTIONS))
+    when(taskStorage.getLatestTaskLogsBefore(List.of(TASK_ID, 13L, 14L), SINCE, TaskQuery.STATUS_ENTRY_ACTIONS))
         .thenReturn(List.of(move));
 
     assertEquals(Map.of(TASK_ID, Date.from(Instant.parse("2026-09-20T09:00:00Z")), 13L, created),

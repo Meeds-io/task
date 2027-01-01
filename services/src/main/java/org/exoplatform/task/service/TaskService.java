@@ -353,7 +353,9 @@ public interface TaskService {
     /**
      * Tells when tasks that have not moved since a date entered their
      * column: their latest status or project change before that date, as
-     * their change log records it, or their creation when it records none.
+     * their change log records it, or their creation when it records none. A
+     * copied task, which keeps its source's creation date, entered its column
+     * when it was copied.
      * The change log is read in one query whatever the number of tasks.
      * Deleting a column moves its tasks without a change log entry, and an
      * upgrade left some old entries without a date: such a move isn't seen, and
