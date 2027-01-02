@@ -1012,7 +1012,7 @@
     {
       "name": "delete_task_comment",
       "title": "Delete a Task comment",
-      "description": "Delete a comment from a task. Only the comment author or a user who can edit the task may delete it.",
+      "description": "Delete a comment from a task for good, with the answers it has. Only the comment author or a user who can edit the task may delete it.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1071,7 +1071,7 @@
     {
       "name": "delete_project_label",
       "title": "Delete a Task Project label",
-      "description": "Permanently delete a project label and remove it from every task it was assigned to.",
+      "description": "Permanently delete a project label, with the labels under it, and remove it from every task it was assigned to. The tasks stay. Only a user who can edit the project may delete it.",
       "input_schema": {
         "type": "object",
         "properties": {

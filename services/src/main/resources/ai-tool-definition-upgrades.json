@@ -141,6 +141,18 @@
         "66c9b22178964f9c73e8db0cac48d6fc45d9ea3697954e80837cb1c4d11dfa89",
         "7feaab0ce1eddb89eb39bf1de4aeadd0cdd45ae8253b1b4403fa946e4768c7e7"
       ]
+    },
+    {
+      "name": "delete_task_comment",
+      "replaced_definitions": [
+        "9faf200d5abfe2988edb703520228f9b58c3186ca430995373e07aa67dcc9666"
+      ]
+    },
+    {
+      "name": "delete_project_label",
+      "replaced_definitions": [
+        "936cfa043623671e3f2d680c869209cd0fff1f085950bd05fb52de98ae800ada"
+      ]
     }
   ]
 }

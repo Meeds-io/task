@@ -63,7 +63,19 @@ public class TaskToolDefinitionUpgradesTest {
                                                                             Map.entry("list_task_comments_by_id", 4),
                                                                             Map.entry("update_task_description", 3),
                                                                             Map.entry("update_task_status", 4),
-                                                                            Map.entry("list_project_statuses", 3));
+                                                                            Map.entry("list_project_statuses", 3),
+                                                                            Map.entry("delete_task_comment", 1),
+                                                                            Map.entry("delete_project_label", 1));
+
+  /**
+   * The definitions of the two deletions shipped before they said what else
+   * goes with a comment and a label (EXO-98516).
+   */
+  private static final Map<String, String>  DEFINITIONS_BEFORE_98516 =
+                                                                    Map.of("delete_task_comment",
+                                                                           "9faf200d5abfe2988edb703520228f9b58c3186ca430995373e07aa67dcc9666",
+                                                                           "delete_project_label",
+                                                                           "936cfa043623671e3f2d680c869209cd0fff1f085950bd05fb52de98ae800ada");
 
   /**
    * The definitions of the move and the column listing feature/rtd shipped
@@ -317,7 +329,8 @@ public class TaskToolDefinitionUpgradesTest {
                                                 DEFINITIONS_BEFORE_95690,
                                                 DEFINITIONS_BEFORE_95690_LABELS,
                                                 DEFINITIONS_BEFORE_98009,
-                                                DEFINITIONS_BEFORE_98510)) {
+                                                DEFINITIONS_BEFORE_98510,
+                                                DEFINITIONS_BEFORE_98516)) {
         if (pinned.containsKey(name)) {
           assertTrue(name, digests.contains(pinned.get(name)));
         }
@@ -389,6 +402,23 @@ public class TaskToolDefinitionUpgradesTest {
         + "then pass the status_id of the one the user picks."));
     String listing = descriptions.get("list_project_statuses");
     assertTrue(listing, listing.contains("When several have that name, tell them apart by their place on the board"));
+  }
+
+  /**
+   * What goes with a deletion is said before it is asked (EXO-98516): a
+   * comment's answers, and the labels under a label. Mutant: either dropped.
+   *
+   * @throws Exception never
+   */
+  @Test
+  public void aDeletionSaysWhatGoesWithIt() throws Exception { // NOSONAR
+    Map<String, String> descriptions = new HashMap<>();
+    for (JsonNode tool : read("ai-tool-definitions.json").path("tools")) {
+      descriptions.put(tool.path("name").asString(), tool.path("description").asString());
+    }
+
+    assertTrue(descriptions.get("delete_task_comment").contains("with the answers it has"));
+    assertTrue(descriptions.get("delete_project_label").contains("with the labels under it"));
   }
 
   /**
